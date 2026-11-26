@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   emptyDraft,
   intentLabel,
@@ -30,10 +30,20 @@ function rows(draft: Draft) {
 
 export function App() {
   const [draft, setDraft] = useState<Draft>(emptyDraft());
-  const [bubbles, setBubbles] = useState<Bubble[]>([{ from: "assist", text: opening }]);
+  const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
   const [choices, setChoices] = useState<Person[]>([]);
   const [ready, setReady] = useState(false);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+
+  const filled = rows(draft);
+  const chatting = bubbles.length > 0;
+
+  useEffect(() => {
+    const node = threadRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [bubbles, filled.length, choices.length]);
 
   function say(value: string) {
     const clean = value.trim();
@@ -48,45 +58,76 @@ export function App() {
       { from: "assist", text: result.say },
     ]);
     setText("");
+    fieldRef.current?.focus();
   }
 
   function reset() {
     setDraft(emptyDraft());
-    setBubbles([{ from: "assist", text: opening }]);
+    setBubbles([]);
     setChoices([]);
     setReady(false);
     setText("");
+    fieldRef.current?.focus();
   }
 
-  const filled = rows(draft);
-
   return (
-    <div className="page">
-      <header>
-        <p className="mark">ALFARIS</p>
-        <h1>مساعد الفارس</h1>
-        <p className="note">
-          مشروع تجهيز منفصل. يسأل عن الناقص ويطلع مسودة على هذا الجهاز. ما يرسل إيميل، وما هو مربوط بنظام التسليم.
-        </p>
+    <div className="shell">
+      <header className="top">
+        <div className="brand">
+          <img src="/brand/alfaris-mark.png" alt="" />
+          <span>مساعد الفارس</span>
+        </div>
+        {chatting && (
+          <button type="button" className="new" onClick={reset}>
+            محادثة جديدة
+          </button>
+        )}
       </header>
-      <main>
-        <section className="chat" aria-label="المحادثة">
-          <ol>
-            {bubbles.map((bubble, index) => (
-              <li key={index} className={bubble.from}>
-                {bubble.text}
-              </li>
-            ))}
-          </ol>
-          {draft.intent === null && (
-            <div className="chips">
-              {starters.map((item) => (
-                <button key={item} type="button" onClick={() => say(`أبي ${item}`)}>
-                  {item}
-                </button>
+
+      <div className={chatting ? "stage" : "stage home"}>
+        {!chatting && (
+          <div className="hero">
+            <h1>مرحبا</h1>
+            <p>وش نجهّز لك اليوم؟</p>
+            <p className="example">{opening}</p>
+          </div>
+        )}
+
+        {chatting && (
+          <div className="thread" ref={threadRef} aria-label="المحادثة">
+            <ol>
+              {bubbles.map((bubble, index) => (
+                <li key={index} className={bubble.from}>
+                  {bubble.from === "assist" && (
+                    <img className="avatar" src="/brand/alfaris-mark.png" alt="" />
+                  )}
+                  <p>{bubble.text}</p>
+                </li>
               ))}
-            </div>
+            </ol>
+          </div>
+        )}
+
+        <div className="dock">
+          {filled.length > 0 && (
+            <section className="draft" aria-label="المسودة">
+              <div className="draft-head">
+                <strong>المسودة</strong>
+                <span className={ready ? "ready" : "wait"}>
+                  {ready ? "جاهزة للمراجعة هنا" : "تتعبّى كلما جاوبت"}
+                </span>
+              </div>
+              <dl>
+                {filled.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
           )}
+
           {choices.length > 0 && (
             <div className="chips">
               {choices.map((person) => (
@@ -96,50 +137,57 @@ export function App() {
               ))}
             </div>
           )}
+
+          {draft.intent === null && (
+            <div className="chips">
+              {starters.map((item) => (
+                <button key={item} type="button" onClick={() => say(`أبي ${item}`)}>
+                  {item}
+                </button>
+              ))}
+            </div>
+          )}
+
           <form
+            className="composer"
             onSubmit={(event) => {
               event.preventDefault();
               say(text);
             }}
           >
-            <input
+            <textarea
+              ref={fieldRef}
+              rows={1}
               value={text}
               onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  say(text);
+                }
+              }}
               placeholder="اكتب طلبك هنا"
               aria-label="نص الطلب"
             />
-            <button type="submit">إرسال للمحادثة</button>
-          </form>
-        </section>
-        <aside>
-          <div className="card">
-            <h2>المسودة</h2>
-            {filled.length === 0 ? (
-              <p className="empty">تتعبّى هنا كلما جاوبت. ما تنحفظ في نظام التسليم.</p>
-            ) : (
-              <dl>
-                {filled.map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-            <p className={ready ? "ready" : "wait"}>
-              {ready
-                ? "المسودة مكتملة هنا فقط. الربط والإرسال الفعلي يجيان لاحقاً."
-                : "الإرسال الفعلي مقفل إلى أن نربط هذا المشروع بنظام التسليم."}
-            </p>
-            <button type="button" className="ghost" onClick={reset}>
-              طلب جديد
+            <button type="submit" className="send" aria-label="إرسال" disabled={!text.trim()}>
+              <ArrowUp />
             </button>
-          </div>
-          <p className="sample">
-            الأسماء في القائمة أمثلة داخل هذا المشروع: نورة، فهد، ولمى. ليست حسابات الشركة.
+          </form>
+          <p className="hint">
+            {choices.length > 0
+              ? "الأسماء أمثلة داخل هذا المشروع: نورة، فهد، ولمى. ليست حسابات الشركة."
+              : "المسودة تبقى على هذا الجهاز. ما ينرسل إيميل، وما فيه ربط بنظام التسليم."}
           </p>
-        </aside>
-      </main>
+        </div>
+      </div>
     </div>
+  );
+}
+
+function ArrowUp() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 19V6M12 6l-6 6M12 6l6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
