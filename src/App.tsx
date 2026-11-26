@@ -34,6 +34,7 @@ export function App() {
   const [text, setText] = useState("");
   const [choices, setChoices] = useState<Person[]>([]);
   const [ready, setReady] = useState(false);
+  const [focused, setFocused] = useState(false);
   const threadRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
 
@@ -72,14 +73,6 @@ export function App() {
 
   return (
     <div className="shell">
-      <div className="circles" aria-hidden="true">
-        <span className="orb gold-ring" />
-        <span className="orb navy-ring" />
-        <span className="orb gold-fill" />
-        <span className="orb navy-fill" />
-        <span className="orb gold-dot" />
-        <span className="orb navy-dot" />
-      </div>
       <header className="top">
         <div className="brand">
           <img src="/brand/alfaris-mark.png" alt="" />
@@ -94,7 +87,8 @@ export function App() {
 
       <div className={chatting ? "stage" : "stage home"}>
         {!chatting && (
-          <div className="hero">
+          <div className={focused || text.trim() ? "hero live" : "hero"}>
+            <BrandOrb />
             <h1>مرحبا</h1>
             <p>وش نجهّز لك اليوم؟</p>
             <p className="example">{opening}</p>
@@ -168,6 +162,8 @@ export function App() {
               rows={1}
               value={text}
               onChange={(event) => setText(event.target.value)}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -188,6 +184,18 @@ export function App() {
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+
+function BrandOrb() {
+  return (
+    <div className="brand-orb" aria-hidden="true">
+      <span className="blob navy" />
+      <span className="blob sand" />
+      <span className="blob gold" />
+      <span className="blob stone" />
+      <span className="blob mid" />
     </div>
   );
 }
