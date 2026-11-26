@@ -37,40 +37,40 @@ button, textarea { font: inherit; color: inherit; }
 }
 
 .brand-orb {
-  width: 240px;
-  height: 150px;
-  margin: 0 auto 4px;
+  width: min(420px, 100%);
+  height: 72px;
+  margin: 0 auto 18px;
   position: relative;
 }
 
 .blob {
   position: absolute;
-  width: 62px;
-  height: 62px;
+  width: 56px;
+  height: 56px;
   left: 50%;
-  top: 46%;
-  margin: -31px 0 0 -31px;
+  top: 50%;
+  margin: -28px 0 0 -28px;
   border-radius: 50%;
   box-shadow: 0 10px 22px rgba(11, 17, 79, 0.1);
   transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.blob.navy { background: #0b114f; transform: translate(-18px, -6px); }
-.blob.mid { background: #31407f; width: 48px; height: 48px; margin: -24px 0 0 -24px; transform: translate(8px, -16px); }
-.blob.stone { background: #6e6256; width: 44px; height: 44px; margin: -22px 0 0 -22px; transform: translate(-4px, 14px); }
-.blob.gold { background: #a49787; transform: translate(16px, 8px); }
-.blob.sand { background: #c2b39c; width: 54px; height: 54px; margin: -27px 0 0 -27px; transform: translate(2px, 2px); }
+.blob.navy { background: #0b114f; transform: translate(-112px, 0); }
+.blob.mid { background: #31407f; transform: translate(-56px, 0); }
+.blob.stone { background: #6e6256; transform: translate(0, 0); }
+.blob.gold { background: #a49787; transform: translate(56px, 0); }
+.blob.sand { background: #c2b39c; transform: translate(112px, 0); }
 
 .hero:hover .blob.navy,
-.hero.live .blob.navy { transform: translate(-86px, -22px) scale(1.06); }
+.hero.live .blob.navy { transform: translate(-148px, -6px) scale(1.06); }
 .hero:hover .blob.mid,
-.hero.live .blob.mid { transform: translate(-34px, -58px) scale(1.08); }
+.hero.live .blob.mid { transform: translate(-74px, -6px) scale(1.06); }
 .hero:hover .blob.stone,
-.hero.live .blob.stone { transform: translate(18px, 48px) scale(1.05); }
+.hero.live .blob.stone { transform: translate(0, -10px) scale(1.06); }
 .hero:hover .blob.gold,
-.hero.live .blob.gold { transform: translate(82px, -10px) scale(1.08); }
+.hero.live .blob.gold { transform: translate(74px, -6px) scale(1.06); }
 .hero:hover .blob.sand,
-.hero.live .blob.sand { transform: translate(36px, 42px) scale(1.04); }
+.hero.live .blob.sand { transform: translate(148px, -6px) scale(1.06); }
 
 .top {
   display: flex;
@@ -116,7 +116,7 @@ button, textarea { font: inherit; color: inherit; }
   flex-direction: column;
 }
 
-.stage.home { justify-content: center; padding-bottom: 7vh; }
+.stage.home { justify-content: flex-start; padding-top: 4vh; }
 
 .hero { text-align: center; margin-bottom: 8px; }
 
@@ -289,15 +289,17 @@ textarea {
 }
 
 @media (max-width: 720px) {
-  .brand-orb { width: 100%; height: 128px; }
-  .blob { width: 48px; height: 48px; margin: -24px 0 0 -24px; }
-  .blob.mid, .blob.stone { width: 36px; height: 36px; margin: -18px 0 0 -18px; }
-  .blob.sand { width: 42px; height: 42px; margin: -21px 0 0 -21px; }
-  .hero:hover .blob.navy, .hero.live .blob.navy { transform: translate(-58px, -16px); }
-  .hero:hover .blob.mid, .hero.live .blob.mid { transform: translate(-22px, -42px); }
-  .hero:hover .blob.stone, .hero.live .blob.stone { transform: translate(10px, 34px); }
-  .hero:hover .blob.gold, .hero.live .blob.gold { transform: translate(56px, -8px); }
-  .hero:hover .blob.sand, .hero.live .blob.sand { transform: translate(24px, 30px); }
+  .brand-orb { height: 64px; }
+  .blob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+  .blob.navy { transform: translate(-84px, 0); }
+  .blob.mid { transform: translate(-42px, 0); }
+  .blob.gold { transform: translate(42px, 0); }
+  .blob.sand { transform: translate(84px, 0); }
+  .hero:hover .blob.navy, .hero.live .blob.navy { transform: translate(-96px, -4px); }
+  .hero:hover .blob.mid, .hero.live .blob.mid { transform: translate(-48px, -4px); }
+  .hero:hover .blob.stone, .hero.live .blob.stone { transform: translate(0, -6px); }
+  .hero:hover .blob.gold, .hero.live .blob.gold { transform: translate(48px, -4px); }
+  .hero:hover .blob.sand, .hero.live .blob.sand { transform: translate(96px, -4px); }
   .top { padding: 12px 14px; }
   .hero h1 { font-size: 34px; }
   .hero p { font-size: 18px; }
