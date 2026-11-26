@@ -191,11 +191,11 @@ export function App() {
 function BrandOrb() {
   return (
     <div className="brand-orb" aria-hidden="true">
-      <span className="blob navy" />
-      <span className="blob sand" />
-      <span className="blob gold" />
-      <span className="blob stone" />
-      <span className="blob mid" />
+      <span className="blob sand"><i /></span>
+      <span className="blob navy"><i /></span>
+      <span className="blob gold"><i /></span>
+      <span className="blob stone"><i /></span>
+      <span className="blob mid"><i /></span>
     </div>
   );
 }

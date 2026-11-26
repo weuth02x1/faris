@@ -37,40 +37,138 @@ button, textarea { font: inherit; color: inherit; }
 }
 
 .brand-orb {
-  width: min(420px, 100%);
-  height: 72px;
-  margin: 0 auto 18px;
+  width: min(460px, 100%);
+  height: 196px;
+  margin: 0 auto 2px;
   position: relative;
 }
 
-.blob {
+.brand-orb::before {
+  content: "";
   position: absolute;
-  width: 56px;
-  height: 56px;
+  width: 168px;
+  height: 168px;
   left: 50%;
-  top: 50%;
-  margin: -28px 0 0 -28px;
+  top: 62%;
+  margin: -84px 0 0 -84px;
   border-radius: 50%;
-  box-shadow: 0 10px 22px rgba(11, 17, 79, 0.1);
-  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  background:
+    radial-gradient(circle at 40% 40%, rgba(244, 239, 228, 0.9), transparent 46%),
+    radial-gradient(circle, rgba(194, 179, 156, 0.55), rgba(49, 64, 127, 0.12) 48%, transparent 72%);
+  filter: blur(2px);
+  z-index: 0;
+  pointer-events: none;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.85s ease;
 }
 
-.blob.navy { background: #0b114f; transform: translate(-112px, 0); }
-.blob.mid { background: #31407f; transform: translate(-56px, 0); }
-.blob.stone { background: #6e6256; transform: translate(0, 0); }
-.blob.gold { background: #a49787; transform: translate(56px, 0); }
-.blob.sand { background: #c2b39c; transform: translate(112px, 0); }
+.hero:hover .brand-orb::before,
+.hero.live .brand-orb::before {
+  transform: translateY(-28px) scale(1.18);
+  opacity: 0.9;
+}
 
-.hero:hover .blob.navy,
-.hero.live .blob.navy { transform: translate(-148px, -6px) scale(1.06); }
-.hero:hover .blob.mid,
-.hero.live .blob.mid { transform: translate(-74px, -6px) scale(1.06); }
-.hero:hover .blob.stone,
-.hero.live .blob.stone { transform: translate(0, -10px) scale(1.06); }
-.hero:hover .blob.gold,
-.hero.live .blob.gold { transform: translate(74px, -6px) scale(1.06); }
+.blob {
+  --fill: #0b114f;
+  --glow: rgba(11, 17, 79, 0.28);
+  --sheen: 0.42;
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  border-radius: 50%;
+  z-index: 1;
+  transition: transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.blob i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 252, 247, var(--sheen)), rgba(255, 252, 247, 0) 42%),
+    radial-gradient(circle at 72% 80%, rgba(11, 17, 79, 0.2), transparent 48%),
+    var(--fill);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 252, 247, 0.7),
+    0 18px 30px var(--glow);
+  animation: floaty 6.8s ease-in-out infinite;
+}
+
+.blob.sand {
+  --fill: #c2b39c;
+  --glow: rgba(164, 151, 135, 0.42);
+  --sheen: 0.7;
+  width: 78px;
+  height: 78px;
+  margin: -39px 0 0 -39px;
+  transform: translate(-2px, -30px);
+  z-index: 1;
+}
+.blob.sand i { animation-delay: -1.2s; }
+
+.blob.navy {
+  --fill: #0b114f;
+  --glow: rgba(11, 17, 79, 0.38);
+  --sheen: 0.28;
+  width: 92px;
+  height: 92px;
+  margin: -46px 0 0 -46px;
+  transform: translate(-28px, 8px);
+  z-index: 3;
+}
+.blob.navy i { animation-delay: -2.6s; }
+
+.blob.gold {
+  --fill: #a49787;
+  --glow: rgba(164, 151, 135, 0.4);
+  --sheen: 0.55;
+  width: 54px;
+  height: 54px;
+  margin: -27px 0 0 -27px;
+  transform: translate(30px, 6px);
+  z-index: 4;
+}
+.blob.gold i { animation-delay: -4.1s; }
+
+.blob.stone {
+  --fill: #6e6256;
+  --glow: rgba(110, 98, 86, 0.34);
+  --sheen: 0.4;
+  width: 40px;
+  height: 40px;
+  margin: -20px 0 0 -20px;
+  transform: translate(8px, 18px);
+  z-index: 5;
+}
+.blob.stone i { animation-delay: -0.6s; }
+
+.blob.mid {
+  --fill: #31407f;
+  --glow: rgba(49, 64, 127, 0.36);
+  --sheen: 0.38;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  transform: translate(24px, -18px);
+  z-index: 2;
+}
+.blob.mid i { animation-delay: -5.2s; }
+
 .hero:hover .blob.sand,
-.hero.live .blob.sand { transform: translate(148px, -6px) scale(1.06); }
+.hero.live .blob.sand { transform: translate(6px, -98px) scale(1.06); }
+.hero:hover .blob.navy,
+.hero.live .blob.navy { transform: translate(-112px, -22px) scale(1.02); }
+.hero:hover .blob.gold,
+.hero.live .blob.gold { transform: translate(112px, -22px) scale(1.06); }
+.hero:hover .blob.stone,
+.hero.live .blob.stone { transform: translate(62px, -66px) scale(1.1); }
+.hero:hover .blob.mid,
+.hero.live .blob.mid { transform: translate(-56px, -74px) scale(1.05); }
+
+@keyframes floaty {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -7px, 0); }
+}
 
 .top {
   display: flex;
@@ -116,7 +214,7 @@ button, textarea { font: inherit; color: inherit; }
   flex-direction: column;
 }
 
-.stage.home { justify-content: flex-start; padding-top: 4vh; }
+.stage.home { justify-content: center; padding-bottom: 10vh; }
 
 .hero { text-align: center; margin-bottom: 8px; }
 
@@ -289,17 +387,18 @@ textarea {
 }
 
 @media (max-width: 720px) {
-  .brand-orb { height: 64px; }
-  .blob { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
-  .blob.navy { transform: translate(-84px, 0); }
-  .blob.mid { transform: translate(-42px, 0); }
-  .blob.gold { transform: translate(42px, 0); }
-  .blob.sand { transform: translate(84px, 0); }
-  .hero:hover .blob.navy, .hero.live .blob.navy { transform: translate(-96px, -4px); }
-  .hero:hover .blob.mid, .hero.live .blob.mid { transform: translate(-48px, -4px); }
-  .hero:hover .blob.stone, .hero.live .blob.stone { transform: translate(0, -6px); }
-  .hero:hover .blob.gold, .hero.live .blob.gold { transform: translate(48px, -4px); }
-  .hero:hover .blob.sand, .hero.live .blob.sand { transform: translate(96px, -4px); }
+  .brand-orb { height: 168px; }
+  .brand-orb::before { width: 130px; height: 130px; margin: -65px 0 0 -65px; }
+  .blob.sand { width: 60px; height: 60px; margin: -30px 0 0 -30px; transform: translate(-2px, -22px); }
+  .blob.navy { width: 70px; height: 70px; margin: -35px 0 0 -35px; transform: translate(-20px, 6px); }
+  .blob.gold { width: 42px; height: 42px; margin: -21px 0 0 -21px; transform: translate(22px, 4px); }
+  .blob.stone { width: 32px; height: 32px; margin: -16px 0 0 -16px; transform: translate(6px, 14px); }
+  .blob.mid { width: 50px; height: 50px; margin: -25px 0 0 -25px; transform: translate(18px, -14px); }
+  .hero:hover .blob.sand, .hero.live .blob.sand { transform: translate(4px, -68px) scale(1.05); }
+  .hero:hover .blob.navy, .hero.live .blob.navy { transform: translate(-76px, -14px) scale(1.02); }
+  .hero:hover .blob.gold, .hero.live .blob.gold { transform: translate(76px, -14px) scale(1.05); }
+  .hero:hover .blob.stone, .hero.live .blob.stone { transform: translate(42px, -46px) scale(1.08); }
+  .hero:hover .blob.mid, .hero.live .blob.mid { transform: translate(-38px, -50px) scale(1.04); }
   .top { padding: 12px 14px; }
   .hero h1 { font-size: 34px; }
   .hero p { font-size: 18px; }
@@ -308,5 +407,5 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .blob { transition: none; }
+  .blob, .blob i, .brand-orb::before { transition: none; animation: none; }
 }
