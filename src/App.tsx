@@ -72,6 +72,14 @@ export function App() {
 
   return (
     <div className="shell">
+      <div className="circles" aria-hidden="true">
+        <span className="orb gold-ring" />
+        <span className="orb navy-ring" />
+        <span className="orb gold-fill" />
+        <span className="orb navy-fill" />
+        <span className="orb gold-dot" />
+        <span className="orb navy-dot" />
+      </div>
       <header className="top">
         <div className="brand">
           <img src="/brand/alfaris-mark.png" alt="" />

@@ -32,6 +32,72 @@ button, textarea { font: inherit; color: inherit; }
   height: 100%;
   display: flex;
   flex-direction: column;
+  position: relative;
+  isolation: isolate;
+}
+
+.circles {
+  position: fixed;
+  inset: auto 0 0 0;
+  height: 340px;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.orb {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.gold-ring {
+  width: 640px;
+  height: 640px;
+  border: 1.5px solid rgba(164, 151, 135, 0.7);
+  left: 50%;
+  bottom: -430px;
+  transform: translateX(-50%);
+}
+
+.navy-ring {
+  width: 460px;
+  height: 460px;
+  border: 1px solid rgba(11, 17, 79, 0.16);
+  left: 50%;
+  bottom: -360px;
+  transform: translateX(-50%);
+}
+
+.gold-fill {
+  width: 168px;
+  height: 168px;
+  background: rgba(164, 151, 135, 0.34);
+  right: 7%;
+  bottom: -48px;
+}
+
+.navy-fill {
+  width: 108px;
+  height: 108px;
+  background: rgba(11, 17, 79, 0.08);
+  left: 8%;
+  bottom: 28px;
+}
+
+.gold-dot {
+  width: 28px;
+  height: 28px;
+  background: #a49787;
+  left: 18%;
+  bottom: 18px;
+}
+
+.navy-dot {
+  width: 54px;
+  height: 54px;
+  border: 1.5px solid rgba(11, 17, 79, 0.45);
+  right: 16%;
+  bottom: 78px;
 }
 
 .top {
@@ -251,6 +317,12 @@ textarea {
 }
 
 @media (max-width: 720px) {
+  .circles { height: 240px; }
+  .gold-ring { width: 420px; height: 420px; bottom: -280px; }
+  .navy-ring { width: 300px; height: 300px; bottom: -230px; }
+  .gold-fill { width: 120px; height: 120px; right: -20px; }
+  .navy-fill { width: 76px; height: 76px; left: -12px; bottom: 16px; }
+  .navy-dot { right: 8%; bottom: 52px; }
   .top { padding: 12px 14px; }
   .hero h1 { font-size: 34px; }
   .hero p { font-size: 18px; }
