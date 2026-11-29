@@ -9,7 +9,10 @@ import {
   type Intent,
   type Person,
 } from "./dialogue";
+import { employeeById } from "./directory";
 import { LightField } from "./LightField";
+import { Mark } from "./mark";
+import { ApprovePage, FormPage, HrPage, MailPage } from "./pages";
 
 type Bubble = { from: "user" | "assist"; text: string; files?: string[] };
 
@@ -36,8 +39,6 @@ type Recog = {
 
 const USER = { name: "شهد", role: "أخصائية الذكاء الاصطناعي والتطوير" };
 const STORAGE_KEY = "faris-chats";
-const MARK_PATH =
-  "M15 13H86.4V85H31.7L41.2 75.7H75.7V22H15Z M15 33H66.2L56.7 43.7H15Z M15 53.7H46L37.6 62.6H25.5V69.7L15 83Z";
 
 const intents: Intent[] = [
   "vacation",
@@ -119,6 +120,25 @@ function speechCtor(): (new () => Recog) | null {
 }
 
 export function App() {
+  const path = usePath();
+  if (path.startsWith("/approve/")) return <ApprovePage token={decodeURIComponent(path.split("/")[2] ?? "")} />;
+  if (path === "/hr") return <HrPage />;
+  if (path === "/mail") return <MailPage />;
+  if (path.startsWith("/form/")) return <FormPage id={decodeURIComponent(path.split("/")[2] ?? "")} />;
+  return <ChatApp />;
+}
+
+function usePath() {
+  const [path, setPath] = useState(() => window.location.pathname);
+  useEffect(() => {
+    const sync = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  return path;
+}
+
+function ChatApp() {
   const [chats, setChats] = useState<StoredChat[]>(loadChats);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
@@ -134,6 +154,10 @@ export function App() {
   const [hearing, setHearing] = useState(false);
   const [micReady, setMicReady] = useState(false);
   const [canInstall, setCanInstall] = useState(false);
+  const [ollama, setOllama] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [handedOff, setHandedOff] = useState(false);
   const threadRef = useRef<HTMLElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -141,7 +165,11 @@ export function App() {
   const installRef = useRef<{ prompt: () => Promise<void> } | null>(null);
   const fileId = useRef(0);
 
-  const filled = rows(draft);
+  const filled = rows(draft).map(([label, value]) => {
+    if (label !== "يوصل إلى" || !draft.recipientId) return [label, value] as [string, string];
+    const person = employeeById(draft.recipientId);
+    return [label, person ? `${person.name} · ${person.email}` : value] as [string, string];
+  });
   const chatting = bubbles.length > 0;
   const canSend = text.trim().length > 0 || pending.length > 0;
 
@@ -163,6 +191,10 @@ export function App() {
 
   useEffect(() => {
     setMicReady(speechCtor() !== null);
+    fetch("/api/ollama")
+      .then((response) => response.json())
+      .then((body) => setOllama(body.connected ? "أولاما متصل على السيرفر." : "أولاما غير شغال حاليًا. جمع البيانات والإرسال من دليل الموظفين شغال."))
+      .catch(() => setOllama(""));
   }, []);
 
   useEffect(() => {
@@ -202,7 +234,7 @@ export function App() {
     setChats((list) => [chat, ...list.filter((item) => item.id !== id)].slice(0, 30));
   }
 
-  function say(value: string) {
+  async function say(value: string) {
     const clean = value.trim();
     const names = pending.map((file) => file.name);
     if (!clean && names.length === 0) return;
@@ -212,7 +244,20 @@ export function App() {
       setHearing(false);
     }
 
-    const result = clean ? turn(draft, clean) : null;
+    let result: { draft: Draft; say: string; ready: boolean; choices: Person[] } | null = null;
+    if (clean) {
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ draft, text: clean }),
+        });
+        if (!response.ok) throw new Error("chat");
+        result = await response.json();
+      } catch {
+        result = turn(draft, clean);
+      }
+    }
     const nextDraft = result?.draft ?? draft;
     const nextChoices = result?.choices ?? [];
     const nextReady = result?.ready ?? ready;
@@ -231,6 +276,7 @@ export function App() {
     setBubbles(nextBubbles);
     setText("");
     setPending([]);
+    setHandedOff(false);
     setBurst((count) => count + 1);
     setFocused(true);
     remember({
@@ -241,6 +287,39 @@ export function App() {
       titleSeed: clean || names[0] || "محادثة",
     });
     fieldRef.current?.focus();
+  }
+
+  async function submitLeave() {
+    setSending(true);
+    setSendError("");
+    try {
+      const response = await fetch("/api/requests", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          recipientId: draft.recipientId,
+          start: draft.start,
+          end: draft.end,
+          tasks: draft.tasks,
+          leftover: draft.leftover,
+        }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "تعذر الإرسال");
+      const note = `انرسل الطلب إلى ${body.assignee.name} على ${body.assignee.email}. إذا وافقت، يرجع لك ثم يروح للموارد البشرية ويطلع النموذج. الرابط في البريد.`;
+      setHandedOff(true);
+      setBubbles((current) => {
+        const next = [...current];
+        const last = next[next.length - 1];
+        if (last?.from === "assist") next[next.length - 1] = { ...last, text: note };
+        else next.push({ from: "assist", text: note });
+        return next;
+      });
+    } catch (reason) {
+      setSendError(reason instanceof Error ? reason.message : "تعذر الإرسال");
+    } finally {
+      setSending(false);
+    }
   }
 
   function reset() {
@@ -256,6 +335,7 @@ export function App() {
     setText("");
     setPending([]);
     setHearing(false);
+    setHandedOff(false);
     setDrawer(false);
     fieldRef.current?.focus();
   }
@@ -316,6 +396,8 @@ export function App() {
           <PlusIcon small />
           محادثة جديدة
         </button>
+        <a className="item" href="/mail">البريد</a>
+        <a className="item" href="/hr">الموارد البشرية</a>
         <div className="label">المحادثات الأخيرة</div>
         <div className="list">
           {chats.length === 0 && <div className="empty">ما فيه محادثات للحين.</div>}
@@ -341,6 +423,8 @@ export function App() {
           فارس
         </div>
         <div className="spacer" />
+        <a className="navlink" href="/mail">البريد</a>
+        <a className="navlink" href="/hr">الموارد</a>
         {canInstall && (
           <button
             className="pill show"
@@ -379,6 +463,7 @@ export function App() {
           <section className="hero">
             <Mark className="mark" />
             <h1>مرحبا {USER.name}، وش نجهّز لك اليوم؟</h1>
+            {ollama && <p className="example">{ollama}</p>}
           </section>
         )}
 
@@ -423,6 +508,14 @@ export function App() {
                   </div>
                 ))}
               </dl>
+              {ready && !handedOff && draft.intent === "vacation" && draft.recipientId && (
+                <div className="actions">
+                  <button type="button" className="solid" disabled={sending} onClick={() => submitLeave()}>
+                    أرسلها إلى {employeeById(draft.recipientId)?.name} على إيميله
+                  </button>
+                  {sendError && <p className="warn">{sendError}</p>}
+                </div>
+              )}
             </section>
           )}
 
@@ -499,19 +592,11 @@ export function App() {
             </button>
           </div>
           {choices.length > 0 && (
-            <p className="hint">الأسماء أمثلة داخل هذا المشروع: نورة، فهد، ولمى. ليست حسابات الشركة.</p>
+            <p className="hint">الأسماء من دليل تجريبي على نطاق الفارس: نورة، فهد، ولمى. ليست حسابات حقيقية.</p>
           )}
         </div>
       </main>
     </div>
-  );
-}
-
-function Mark({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 100 100" aria-hidden="true">
-      <path fill="#C2B39C" d={MARK_PATH} />
-    </svg>
   );
 }
 
