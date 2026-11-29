@@ -25,14 +25,16 @@ export async function ollamaStatus() {
 }
 
 export async function phraseReply(instruction: string) {
+  if (process.env.VITEST) return null;
   try {
     const response = await fetch(`${host()}/api/chat`, {
       method: "POST",
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(20000),
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model: model(),
         stream: false,
+        think: false,
         messages: [
           {
             role: "system",
