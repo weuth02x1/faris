@@ -37,8 +37,9 @@ type Recog = {
   stop: () => void;
 };
 
-const USER = { name: "شهد", role: "أخصائية الذكاء الاصطناعي والتطوير" };
 const STORAGE_KEY = "faris-chats";
+
+type Me = { name: string; email: string; title: string; hr: boolean };
 
 const intents: Intent[] = [
   "vacation",
@@ -158,6 +159,8 @@ function ChatApp() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [handedOff, setHandedOff] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
   const threadRef = useRef<HTMLElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -191,9 +194,22 @@ function ChatApp() {
 
   useEffect(() => {
     setMicReady(speechCtor() !== null);
+    fetch("/api/me")
+      .then(async (response) => {
+        if (response.status === 401) {
+          setSignedOut(true);
+          return;
+        }
+        if (!response.ok) return;
+        setMe((await response.json()) as Me);
+      })
+      .catch(() => setSignedOut(true));
     fetch("/api/ollama")
-      .then((response) => response.json())
-      .then((body) => setOllama(body.connected ? "أولاما متصل على السيرفر." : "أولاما غير شغال حاليًا. جمع البيانات والإرسال من دليل الموظفين شغال."))
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body) => {
+        if (!body) return;
+        setOllama(body.connected ? "أولاما متصل على السيرفر." : "أولاما غير شغال حاليًا. جمع البيانات والإرسال من دليل الموظفين شغال.");
+      })
       .catch(() => setOllama(""));
   }, []);
 
@@ -252,6 +268,10 @@ function ChatApp() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ draft, text: clean }),
         });
+        if (response.status === 401) {
+          setSignedOut(true);
+          return;
+        }
         if (!response.ok) throw new Error("chat");
         result = await response.json();
       } catch {
@@ -450,19 +470,27 @@ function ChatApp() {
             setAccount((open) => !open);
           }}
         >
-          <span>{USER.name.trim().charAt(0)}</span>
+          <span>{(me?.name || "ف").trim().charAt(0)}</span>
           <div className={account ? "acct open" : "acct"} onClick={(event) => event.stopPropagation()}>
-            <b>{USER.name}</b>
-            <span>{USER.role}</span>
+            <b>{me?.name || "فارس"}</b>
+            <span>{me?.title || ""}</span>
           </div>
         </button>
       </header>
 
       <main>
-        {!chatting && (
+        {signedOut && (
           <section className="hero">
             <Mark className="mark" />
-            <h1>مرحبا {USER.name}، وش نجهّز لك اليوم؟</h1>
+            <h1>الدخول من حساب كيرسر</h1>
+            <p className="example">الصفحة ما تكمل بدون هوية. سجّل الدخول ثم أعد فتح فارس.</p>
+          </section>
+        )}
+
+        {!signedOut && !chatting && (
+          <section className="hero">
+            <Mark className="mark" />
+            <h1>{me ? `مرحبا ${me.name}، وش نجهّز لك اليوم؟` : "مرحبا، وش نجهّز لك اليوم؟"}</h1>
             {ollama && <p className="example">{ollama}</p>}
           </section>
         )}
@@ -493,7 +521,7 @@ function ChatApp() {
           </section>
         )}
 
-        <div className="composer">
+        {!signedOut && <div className="composer">
           {filled.length > 0 && (
             <section className="draft" aria-label="المسودة">
               <div className="draft-head">
@@ -594,7 +622,7 @@ function ChatApp() {
           {choices.length > 0 && (
             <p className="hint">الأسماء من دليل تجريبي على نطاق الفارس: نورة، فهد، ولمى. ليست حسابات حقيقية.</p>
           )}
-        </div>
+        </div>}
       </main>
     </div>
   );

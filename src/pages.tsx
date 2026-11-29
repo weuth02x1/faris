@@ -12,7 +12,6 @@ type Person = {
 type View = {
   request: {
     id: string;
-    token: string;
     start: string;
     end: string;
     tasks: string;
@@ -79,16 +78,20 @@ export function MailPage() {
 
   useEffect(() => {
     fetch("/api/mail")
-      .then((response) => response.json())
-      .then(setLetters)
-      .catch(() => setError("تعذر فتح البريد."));
+      .then(async (response) => {
+        const body = await response.json();
+        if (response.status === 401) throw new Error("لازم تسجيل الدخول من كيرسر.");
+        if (!response.ok || !Array.isArray(body)) throw new Error(body.error || "تعذر فتح البريد.");
+        setLetters(body);
+      })
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "تعذر فتح البريد."));
   }, []);
 
   return (
     <Shell>
       <section className="sheet">
         <h1>بريد فارس</h1>
-        <p className="lead">الرسائل تطلع من دليل الموظفين على نطاق الفارس. افتح الرابط عشان توافق أو تشوف النموذج.</p>
+        <p className="lead">يصلك هنا بس الرسائل المرسلة لإيميلك. افتح الرابط عشان توافق أو تشوف النموذج.</p>
         {error && <p className="warn">{error}</p>}
         {letters.length === 0 && !error && <p className="lead">ما فيه رسائل للحين.</p>}
         <div className="stack">
@@ -116,6 +119,7 @@ export function ApprovePage({ token }: { token: string }) {
     fetch(`/api/approve/${token}`)
       .then(async (response) => {
         const body = await response.json();
+        if (response.status === 401) throw new Error("لازم تسجيل الدخول من كيرسر.");
         if (!response.ok) throw new Error(body.error);
         setView(body);
       })
@@ -180,9 +184,14 @@ export function HrPage() {
 
   function load() {
     fetch("/api/hr")
-      .then((response) => response.json())
-      .then(setRows)
-      .catch(() => setError("تعذر فتح طلبات الموارد."));
+      .then(async (response) => {
+        const body = await response.json();
+        if (response.status === 401) throw new Error("لازم تسجيل الدخول من كيرسر.");
+        if (!response.ok || !Array.isArray(body)) throw new Error(body.error || "تعذر فتح طلبات الموارد.");
+        setRows(body);
+        setError("");
+      })
+      .catch((reason) => setError(reason instanceof Error ? reason.message : "تعذر فتح طلبات الموارد."));
   }
 
   useEffect(load, []);
@@ -250,6 +259,7 @@ export function FormPage({ id }: { id: string }) {
     fetch(`/api/form/${id}`)
       .then(async (response) => {
         const body = await response.json();
+        if (response.status === 401) throw new Error("لازم تسجيل الدخول من كيرسر.");
         if (!response.ok) throw new Error(body.error);
         setView(body);
       })

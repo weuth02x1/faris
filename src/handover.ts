@@ -1,11 +1,14 @@
-import { companyDomain, employeeById, employees, hrEmployees, requesterId, type Employee } from "./directory";
+import { companyDomain, employeeById, employees, hrEmployees, type Employee } from "./directory";
 
 export type RequestStatus = "awaiting_assignee" | "rejected" | "awaiting_hr" | "returned" | "issued";
 
 export type LeaveRequest = {
   id: string;
   token: string;
+  ownerSub: string;
   requesterId: string;
+  requesterName: string;
+  requesterEmail: string;
   assigneeId: string;
   start: string;
   end: string;
@@ -42,15 +45,38 @@ export function companyEmail(email: string) {
   return email.toLowerCase().endsWith(`@${companyDomain}`);
 }
 
-export function checkLeave(input: LeaveInput): { assignee: Employee } | { error: string } {
+export function checkLeave(
+  input: LeaveInput,
+  requester: { id: string; email: string },
+): { assignee: Employee } | { error: string } {
   const assignee = employeeById(input.recipientId);
   if (!assignee) return { error: "الموظف مو موجود في دليل الشركة." };
-  if (assignee.id === requesterId) return { error: "المهام تنسند لموظف ثاني." };
+  if (assignee.id === requester.id || sameEmail(assignee.email, requester.email)) {
+    return { error: "المهام تنسند لموظف ثاني." };
+  }
   if (!companyEmail(assignee.email)) return { error: "الإيميل خارج نطاق الفارس." };
   if (!input.start || !input.end || !input.tasks || !input.leftover) {
     return { error: "بيانات الإجازة ناقصة." };
   }
   return { assignee };
+}
+
+export function sameEmail(left: string, right: string) {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+export function requesterOf(request: LeaveRequest): Employee {
+  return (
+    employeeById(request.requesterId) ?? {
+      id: request.requesterId,
+      name: request.requesterName,
+      email: request.requesterEmail,
+      employeeNumber: "—",
+      title: "موظف",
+      department: "—",
+      managerId: null,
+    }
+  );
 }
 
 export function describeLeave(request: LeaveRequest, assignee: Employee, requester: Employee) {
@@ -72,8 +98,8 @@ export function assigneeLetter(request: LeaveRequest, assignee: Employee, reques
 
 export function decisionMails(request: LeaveRequest, now: string, mailId: () => string): Mail[] {
   const assignee = employeeById(request.assigneeId);
-  const requester = employeeById(request.requesterId);
-  if (!assignee || !requester) return [];
+  const requester = requesterOf(request);
+  if (!assignee) return [];
   if (request.status === "rejected") {
     return [
       {
@@ -103,7 +129,7 @@ export function decisionMails(request: LeaveRequest, now: string, mailId: () => 
         toName: requester.name,
         subject: `${assignee.name} وافقت على المهام`,
         body: note,
-        href: "/hr",
+        href: null,
         createdAt: now,
       },
       ...hrEmployees().map((person) => ({
@@ -123,8 +149,8 @@ export function decisionMails(request: LeaveRequest, now: string, mailId: () => 
 
 export function issueMails(request: LeaveRequest, now: string, mailId: () => string): Mail[] {
   const assignee = employeeById(request.assigneeId);
-  const requester = employeeById(request.requesterId);
-  if (!assignee || !requester) return [];
+  const requester = requesterOf(request);
+  if (!assignee) return [];
   const manager = employeeById(requester.managerId);
   const people = [requester, assignee, manager].filter((person): person is Employee => Boolean(person));
   const unique = [...new Map(people.map((person) => [person.email, person])).values()];

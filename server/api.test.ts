@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createApi } from "./api";
+import { createApi, type Actor } from "./api";
 
 const files: string[] = [];
 
@@ -16,65 +16,91 @@ afterEach(() => {
   for (const file of files.splice(0)) fs.rmSync(file, { force: true });
 });
 
+const shahad: Actor = { sub: "user:shahad", email: "shahad@alfarisgrp.com", name: "شهد" };
+const noura: Actor = { sub: "user:noura", email: "noura@alfarisgrp.com", name: "نورة" };
+const hind: Actor = { sub: "user:hind", email: "hind@alfarisgrp.com", name: "هند" };
+const stranger: Actor = { sub: "user:stranger", email: "stranger@example.com", name: "غريب" };
+
 const leave = {
   recipientId: "noura",
   start: "1 يونيو",
   end: "15 يونيو",
   tasks: "متابعة الرواتب",
   leftover: "تقرير الأسبوع",
+  email: "hind@alfarisgrp.com",
 };
 
+function tokenFrom(letters: { href: string | null }[]) {
+  const href = letters.find((letter) => letter.href?.startsWith("/approve/"))?.href ?? "";
+  return href.split("/")[2] ?? "";
+}
+
 describe("handover api", () => {
-  it("sends the leave to the employee email, then HR issues the form", async () => {
+  it("refuses every route without a signed-in person", async () => {
     const { dispatch } = api();
-    const created = await dispatch("POST", "/api/requests", leave);
+    expect((await dispatch("POST", "/api/requests", leave)).status).toBe(401);
+    expect((await dispatch("GET", "/api/mail")).status).toBe(401);
+    expect((await dispatch("POST", "/api/approve/abc", { decision: "approve" })).status).toBe(401);
+    expect((await dispatch("POST", "/api/hr/abc", { action: "issue" })).status).toBe(401);
+    expect((await dispatch("GET", "/api/hr")).status).toBe(401);
+  });
+
+  it("keeps the approval link with the people on the request", async () => {
+    const { dispatch } = api();
+    const created = await dispatch("POST", "/api/requests", leave, shahad);
     expect(created.status).toBe(201);
-    const request = (created.body as { request: { id: string; token: string } }).request;
+    const request = (created.body as { request: { id: string; requesterEmail: string } }).request;
+    expect(request.requesterEmail).toBe("shahad@alfarisgrp.com");
+    expect(request).not.toHaveProperty("token");
 
-    const mail = await dispatch("GET", "/api/mail");
-    const letters = mail.body as { to: string; href: string | null }[];
-    expect(letters[0].to).toBe("noura@alfarisgrp.com");
-    expect(letters[0].href).toBe(`/approve/${request.token}`);
+    const ownMail = (await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null }[];
+    const assigneeMail = (await dispatch("GET", "/api/mail", undefined, noura)).body as { to: string; href: string | null }[];
+    const leaked = JSON.stringify(await dispatch("GET", "/api/mail", undefined, stranger));
+    const token = tokenFrom(ownMail);
+    expect(assigneeMail[0].to).toBe("noura@alfarisgrp.com");
+    expect(assigneeMail[0].href).toBe(`/approve/${token}`);
+    expect(leaked).not.toContain(token);
 
-    const approved = await dispatch("POST", `/api/approve/${request.token}`, { decision: "approve" });
+    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, stranger)).status).toBe(404);
+    const approved = await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, noura);
     expect(approved.status).toBe(200);
     expect((approved.body as { request: { status: string } }).request.status).toBe("awaiting_hr");
+    expect(JSON.stringify(approved.body)).not.toContain(token);
 
-    const after = (await dispatch("GET", "/api/mail")).body as { to: string }[];
-    expect(after.map((item) => item.to)).toContain("shahad@alfarisgrp.com");
-    expect(after.map((item) => item.to)).toContain("hind@alfarisgrp.com");
+    const hrForStranger = (await dispatch("GET", "/api/hr", undefined, stranger)).body as { request: { id: string } }[];
+    expect(hrForStranger.map((row) => row.request.id)).not.toContain(request.id);
+    const hrForHind = (await dispatch("GET", "/api/hr", undefined, hind)).body as { request: { id: string } }[];
+    expect(hrForHind.map((row) => row.request.id)).toContain(request.id);
+    expect(JSON.stringify(hrForHind)).not.toContain(token);
 
-    const issued = await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" });
+    expect((await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, stranger)).status).toBe(403);
+    const issued = await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, hind);
     expect((issued.body as { request: { status: string } }).request.status).toBe("issued");
 
-    const form = await dispatch("GET", `/api/form/${request.id}`);
-    expect(form.status).toBe(200);
-    const finalMail = (await dispatch("GET", "/api/mail")).body as { to: string; href: string | null }[];
-    expect(finalMail.filter((item) => item.href === `/form/${request.id}`).map((item) => item.to).sort()).toEqual([
-      "khalid@alfarisgrp.com",
-      "noura@alfarisgrp.com",
-      "shahad@alfarisgrp.com",
-    ]);
+    expect((await dispatch("GET", `/api/form/${request.id}`, undefined, stranger)).status).toBe(404);
+    expect((await dispatch("GET", `/api/form/${request.id}`, undefined, shahad)).status).toBe(200);
+    const finalMail = (await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null }[];
+    expect(finalMail.some((letter) => letter.href === `/form/${request.id}`)).toBe(true);
   });
 
   it("returns a rejection to the requester and keeps the form unissued", async () => {
     const { dispatch } = api();
-    const created = await dispatch("POST", "/api/requests", leave);
-    const request = (created.body as { request: { token: string; id: string } }).request;
-    const missing = await dispatch("POST", `/api/approve/${request.token}`, { decision: "reject", reason: " " });
+    const created = await dispatch("POST", "/api/requests", leave, shahad);
+    const request = (created.body as { request: { id: string } }).request;
+    const token = tokenFrom((await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null }[]);
+    const missing = await dispatch("POST", `/api/approve/${token}`, { decision: "reject", reason: " " }, shahad);
     expect(missing.status).toBe(400);
-    const rejected = await dispatch("POST", `/api/approve/${request.token}`, { decision: "reject", reason: "عندي تسليم ثاني" });
+    const rejected = await dispatch("POST", `/api/approve/${token}`, { decision: "reject", reason: "عندي تسليم ثاني" }, shahad);
     expect((rejected.body as { request: { status: string } }).request.status).toBe("rejected");
-    const form = await dispatch("GET", `/api/form/${request.id}`);
+    const form = await dispatch("GET", `/api/form/${request.id}`, undefined, shahad);
     expect(form.status).toBe(409);
-    const letters = (await dispatch("GET", "/api/mail")).body as { to: string; body: string }[];
-    expect(letters[0].to).toBe("shahad@alfarisgrp.com");
-    expect(letters[0].body).toContain("عندي تسليم ثاني");
+    const letters = (await dispatch("GET", "/api/mail", undefined, shahad)).body as { body: string }[];
+    expect(letters.some((letter) => letter.body.includes("عندي تسليم ثاني"))).toBe(true);
   });
 
   it("refuses an assignee outside the company directory", async () => {
     const { dispatch } = api();
-    const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" });
+    const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" }, shahad);
     expect(result.status).toBe(400);
   });
 });
