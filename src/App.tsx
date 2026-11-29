@@ -2,17 +2,52 @@ import { useEffect, useRef, useState } from "react";
 import {
   emptyDraft,
   intentLabel,
-  opening,
   personLabel,
   samplePeople,
   turn,
   type Draft,
+  type Intent,
   type Person,
 } from "./dialogue";
+import { LightField } from "./LightField";
 
-type Bubble = { from: "user" | "assist"; text: string };
+type Bubble = { from: "user" | "assist"; text: string; files?: string[] };
 
-const starters = ["إجازة", "استقالة", "نقل", "إخلاء طرف", "انتهاء العقد", "هوية"];
+type StoredChat = {
+  id: string;
+  title: string;
+  messages: Bubble[];
+  draft: Draft;
+  ready: boolean;
+  choiceIds: string[];
+};
+
+type PendingFile = { id: number; name: string };
+
+type Recog = {
+  lang: string;
+  interimResults: boolean;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+};
+
+const USER = { name: "شهد", role: "أخصائية الذكاء الاصطناعي والتطوير" };
+const STORAGE_KEY = "faris-chats";
+const MARK_PATH =
+  "M15 13H86.4V85H31.7L41.2 75.7H75.7V22H15Z M15 33H66.2L56.7 43.7H15Z M15 53.7H46L37.6 62.6H25.5V69.7L15 83Z";
+
+const intents: Intent[] = [
+  "vacation",
+  "resignation",
+  "transfer",
+  "clearance",
+  "contract_end",
+  "identity",
+  "other",
+];
 
 function rows(draft: Draft) {
   const who = samplePeople.find((person) => person.id === draft.recipientId);
@@ -28,96 +63,357 @@ function rows(draft: Draft) {
   return items;
 }
 
+function asDraft(value: unknown): Draft | null {
+  if (!value || typeof value !== "object") return null;
+  const source = value as Partial<Draft>;
+  const text = (field: keyof Draft) => (typeof source[field] === "string" ? (source[field] as string) : null);
+  return {
+    intent: source.intent && intents.includes(source.intent) ? source.intent : null,
+    start: text("start"),
+    end: text("end"),
+    tasks: text("tasks"),
+    leftover: text("leftover"),
+    recipientId: text("recipientId"),
+    identityFor: text("identityFor"),
+    identityReason: text("identityReason"),
+  };
+}
+
+function asBubble(value: unknown): Bubble | null {
+  if (!value || typeof value !== "object") return null;
+  const source = value as Partial<Bubble>;
+  if (source.from !== "user" && source.from !== "assist") return null;
+  if (typeof source.text !== "string") return null;
+  const files = Array.isArray(source.files) ? source.files.filter((name) => typeof name === "string") : undefined;
+  return { from: source.from, text: source.text, files };
+}
+
+function asChat(value: unknown): StoredChat | null {
+  if (!value || typeof value !== "object") return null;
+  const source = value as Partial<StoredChat>;
+  const draft = asDraft(source.draft);
+  if (!draft || typeof source.id !== "string" || typeof source.title !== "string" || !Array.isArray(source.messages)) {
+    return null;
+  }
+  const messages = source.messages.map(asBubble).filter((item): item is Bubble => item !== null);
+  const choiceIds = Array.isArray(source.choiceIds) ? source.choiceIds.filter((id) => typeof id === "string") : [];
+  return { id: source.id, title: source.title, messages, draft, ready: Boolean(source.ready), choiceIds };
+}
+
+function loadChats(): StoredChat[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+    if (!Array.isArray(raw)) return [];
+    return raw.map(asChat).filter((chat): chat is StoredChat => chat !== null).slice(0, 30);
+  } catch {
+    return [];
+  }
+}
+
+function speechCtor(): (new () => Recog) | null {
+  const host = window as unknown as {
+    SpeechRecognition?: new () => Recog;
+    webkitSpeechRecognition?: new () => Recog;
+  };
+  return host.SpeechRecognition ?? host.webkitSpeechRecognition ?? null;
+}
+
 export function App() {
+  const [chats, setChats] = useState<StoredChat[]>(loadChats);
+  const [currentId, setCurrentId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const [text, setText] = useState("");
   const [choices, setChoices] = useState<Person[]>([]);
   const [ready, setReady] = useState(false);
   const [focused, setFocused] = useState(false);
-  const threadRef = useRef<HTMLDivElement>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [account, setAccount] = useState(false);
+  const [pending, setPending] = useState<PendingFile[]>([]);
+  const [burst, setBurst] = useState(0);
+  const [hearing, setHearing] = useState(false);
+  const [micReady, setMicReady] = useState(false);
+  const [canInstall, setCanInstall] = useState(false);
+  const threadRef = useRef<HTMLElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const recogRef = useRef<Recog | null>(null);
+  const installRef = useRef<{ prompt: () => Promise<void> } | null>(null);
+  const fileId = useRef(0);
 
   const filled = rows(draft);
   const chatting = bubbles.length > 0;
+  const canSend = text.trim().length > 0 || pending.length > 0;
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(chats.slice(0, 30)));
+  }, [chats]);
 
   useEffect(() => {
     const node = threadRef.current;
     if (node) node.scrollTop = node.scrollHeight;
   }, [bubbles, filled.length, choices.length]);
 
+  useEffect(() => {
+    const field = fieldRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [text]);
+
+  useEffect(() => {
+    setMicReady(speechCtor() !== null);
+  }, []);
+
+  useEffect(() => {
+    function close() {
+      setAccount(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setDrawer(false);
+    }
+    function onInstall(event: Event) {
+      event.preventDefault();
+      installRef.current = event as Event & { prompt: () => Promise<void> };
+      setCanInstall(true);
+    }
+    document.addEventListener("click", close);
+    addEventListener("keydown", onKey);
+    addEventListener("beforeinstallprompt", onInstall);
+    return () => {
+      document.removeEventListener("click", close);
+      removeEventListener("keydown", onKey);
+      removeEventListener("beforeinstallprompt", onInstall);
+    };
+  }, []);
+
+  function remember(next: { bubbles: Bubble[]; draft: Draft; ready: boolean; choices: Person[]; titleSeed: string }) {
+    const title = next.titleSeed.slice(0, 40) || "محادثة";
+    const id = currentId ?? Date.now().toString(36);
+    if (!currentId) setCurrentId(id);
+    const chat: StoredChat = {
+      id,
+      title: chats.find((item) => item.id === id)?.title || title,
+      messages: next.bubbles,
+      draft: next.draft,
+      ready: next.ready,
+      choiceIds: next.choices.map((person) => person.id),
+    };
+    setChats((list) => [chat, ...list.filter((item) => item.id !== id)].slice(0, 30));
+  }
+
   function say(value: string) {
     const clean = value.trim();
-    if (!clean) return;
-    const result = turn(draft, clean);
-    setDraft(result.draft);
-    setChoices(result.choices);
-    setReady(result.ready);
-    setBubbles((current) => [
-      ...current,
-      { from: "user", text: clean },
-      { from: "assist", text: result.say },
-    ]);
+    const names = pending.map((file) => file.name);
+    if (!clean && names.length === 0) return;
+    if (recogRef.current) {
+      recogRef.current.stop();
+      recogRef.current = null;
+      setHearing(false);
+    }
+
+    const result = clean ? turn(draft, clean) : null;
+    const nextDraft = result?.draft ?? draft;
+    const nextChoices = result?.choices ?? [];
+    const nextReady = result?.ready ?? ready;
+    const assist = result
+      ? result.say
+      : "وصلت المرفقات. اكتب الطلب نفسه عشان أكمّل المسودة.";
+    const nextBubbles: Bubble[] = [
+      ...bubbles,
+      { from: "user", text: clean, files: names },
+      { from: "assist", text: assist },
+    ];
+
+    setDraft(nextDraft);
+    setChoices(nextChoices);
+    setReady(nextReady);
+    setBubbles(nextBubbles);
     setText("");
+    setPending([]);
+    setBurst((count) => count + 1);
+    setFocused(true);
+    remember({
+      bubbles: nextBubbles,
+      draft: nextDraft,
+      ready: nextReady,
+      choices: nextChoices,
+      titleSeed: clean || names[0] || "محادثة",
+    });
     fieldRef.current?.focus();
   }
 
   function reset() {
+    if (recogRef.current) {
+      recogRef.current.stop();
+      recogRef.current = null;
+    }
+    setCurrentId(null);
     setDraft(emptyDraft());
     setBubbles([]);
     setChoices([]);
     setReady(false);
     setText("");
+    setPending([]);
+    setHearing(false);
+    setDrawer(false);
     fieldRef.current?.focus();
   }
 
+  function openChat(id: string) {
+    const chat = chats.find((item) => item.id === id);
+    if (!chat) return;
+    setCurrentId(chat.id);
+    setBubbles(chat.messages);
+    setDraft(chat.draft);
+    setReady(chat.ready);
+    setChoices(samplePeople.filter((person) => chat.choiceIds.includes(person.id)));
+    setText("");
+    setPending([]);
+    setDrawer(false);
+  }
+
+  function listen() {
+    const Ctor = speechCtor();
+    if (!Ctor) return;
+    if (recogRef.current) {
+      recogRef.current.stop();
+      return;
+    }
+    const recog = new Ctor();
+    recog.lang = "ar-SA";
+    recog.interimResults = true;
+    const base = text ? `${text} ` : "";
+    recog.onresult = (event) => {
+      const spoken = Array.from(event.results)
+        .map((item) => item[0]?.transcript ?? "")
+        .join("");
+      setText(base + spoken);
+    };
+    recog.onend = () => {
+      recogRef.current = null;
+      setHearing(false);
+    };
+    recog.onerror = () => {
+      recogRef.current = null;
+      setHearing(false);
+    };
+    recogRef.current = recog;
+    setHearing(true);
+    setFocused(true);
+    recog.start();
+  }
+
   return (
-    <div className="shell">
-      <header className="top">
-        <div className="brand">
-          <img src="/brand/alfaris-mark.png" alt="" />
-          <span>مساعد الفارس</span>
+    <div className={chatting ? (focused ? "shell chatting focused" : "shell chatting") : focused ? "shell focused" : "shell"}>
+      <div className="glow" aria-hidden="true" />
+      <LightField on={focused} burst={burst} />
+
+      <div className={drawer ? "scrim open" : "scrim"} onClick={() => setDrawer(false)} />
+      <nav className={drawer ? "drawer open" : "drawer"} aria-label="المحادثات">
+        <h3>فارس</h3>
+        <button className="item new" type="button" onClick={reset}>
+          <PlusIcon small />
+          محادثة جديدة
+        </button>
+        <div className="label">المحادثات الأخيرة</div>
+        <div className="list">
+          {chats.length === 0 && <div className="empty">ما فيه محادثات للحين.</div>}
+          {chats.map((chat) => (
+            <button
+              key={chat.id}
+              type="button"
+              className={chat.id === currentId ? "item on" : "item"}
+              onClick={() => openChat(chat.id)}
+            >
+              {chat.title}
+            </button>
+          ))}
         </div>
-        {chatting && (
-          <button type="button" className="new" onClick={reset}>
-            محادثة جديدة
+      </nav>
+
+      <header>
+        <button className="circle" type="button" aria-label="القائمة" onClick={() => setDrawer(true)}>
+          <MenuIcon />
+        </button>
+        <div className="title">
+          <Mark className="mark" />
+          فارس
+        </div>
+        <div className="spacer" />
+        {canInstall && (
+          <button
+            className="pill show"
+            type="button"
+            onClick={() => {
+              void installRef.current?.prompt();
+              installRef.current = null;
+              setCanInstall(false);
+            }}
+          >
+            ثبّت التطبيق
           </button>
         )}
+        <button className="circle" type="button" aria-label="محادثة جديدة" onClick={reset}>
+          <PencilIcon />
+        </button>
+        <button
+          className="avatar-btn"
+          type="button"
+          aria-label="الحساب"
+          onClick={(event) => {
+            event.stopPropagation();
+            setAccount((open) => !open);
+          }}
+        >
+          <span>{USER.name.trim().charAt(0)}</span>
+          <div className={account ? "acct open" : "acct"} onClick={(event) => event.stopPropagation()}>
+            <b>{USER.name}</b>
+            <span>{USER.role}</span>
+          </div>
+        </button>
       </header>
 
-      <div className={chatting ? "stage" : "stage home"}>
+      <main>
         {!chatting && (
-          <div className={focused || text.trim() ? "hero live" : "hero"}>
-            <BrandOrb />
-            <h1>مرحبا</h1>
-            <p>وش نجهّز لك اليوم؟</p>
-            <p className="example">{opening}</p>
-          </div>
+          <section className="hero">
+            <Mark className="mark" />
+            <h1>مرحبا {USER.name}، وش نجهّز لك اليوم؟</h1>
+          </section>
         )}
 
         {chatting && (
-          <div className="thread" ref={threadRef} aria-label="المحادثة">
-            <ol>
-              {bubbles.map((bubble, index) => (
-                <li key={index} className={bubble.from}>
-                  {bubble.from === "assist" && (
-                    <img className="avatar" src="/brand/alfaris-mark.png" alt="" />
+          <section className="thread" ref={threadRef} aria-live="polite">
+            {bubbles.map((bubble, index) => (
+              <div key={index} className={bubble.from === "user" ? "msg user" : "msg bot"}>
+                {bubble.from === "assist" && (
+                  <div className="ic">
+                    <Mark />
+                  </div>
+                )}
+                <div className="bubble">
+                  {bubble.text}
+                  {bubble.files && bubble.files.length > 0 && (
+                    <div className="files">
+                      {bubble.files.map((name) => (
+                        <span key={name} className="file">
+                          {name}
+                        </span>
+                      ))}
+                    </div>
                   )}
-                  <p>{bubble.text}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
+                </div>
+              </div>
+            ))}
+          </section>
         )}
 
-        <div className="dock">
+        <div className="composer">
           {filled.length > 0 && (
             <section className="draft" aria-label="المسودة">
               <div className="draft-head">
                 <strong>المسودة</strong>
-                <span className={ready ? "ready" : "wait"}>
-                  {ready ? "جاهزة للمراجعة هنا" : "تتعبّى كلما جاوبت"}
-                </span>
+                <span className={ready ? "ready" : "wait"}>{ready ? "جاهزة للمراجعة هنا" : "تتعبّى كلما جاوبت"}</span>
               </div>
               <dl>
                 {filled.map(([label, value]) => (
@@ -140,70 +436,123 @@ export function App() {
             </div>
           )}
 
-          {draft.intent === null && (
-            <div className="chips">
-              {starters.map((item) => (
-                <button key={item} type="button" onClick={() => say(`أبي ${item}`)}>
-                  {item}
-                </button>
+          {pending.length > 0 && (
+            <div className="attach-row">
+              {pending.map((file) => (
+                <span key={file.id} className="file">
+                  <span>{file.name}</span>
+                  <button
+                    type="button"
+                    aria-label="حذف المرفق"
+                    onClick={() => setPending((list) => list.filter((item) => item.id !== file.id))}
+                  >
+                    ✕
+                  </button>
+                </span>
               ))}
             </div>
           )}
 
-          <form
-            className="composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              say(text);
-            }}
-          >
+          <div className="box">
+            <button className="ibtn" type="button" aria-label="إرفاق ملف" onClick={() => fileRef.current?.click()}>
+              <PlusIcon />
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                setPending((list) => [
+                  ...list,
+                  ...files.map((file) => ({ id: ++fileId.current, name: file.name })),
+                ]);
+                event.target.value = "";
+              }}
+            />
             <textarea
               ref={fieldRef}
               rows={1}
               value={text}
+              placeholder="اسأل فارس"
+              aria-label="نص الطلب"
               onChange={(event) => setText(event.target.value)}
               onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
+              onBlur={() => {
+                if (!text) setFocused(false);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
                   say(text);
                 }
               }}
-              placeholder="اكتب طلبك هنا"
-              aria-label="نص الطلب"
             />
-            <button type="submit" className="send" aria-label="إرسال" disabled={!text.trim()}>
-              <ArrowUp />
+            {micReady && (
+              <button className={hearing ? "ibtn rec" : "ibtn"} type="button" aria-label="تكلّم" onClick={listen}>
+                <MicIcon />
+              </button>
+            )}
+            <button className={canSend ? "send ready" : "send"} type="button" aria-label="إرسال" onClick={() => say(text)}>
+              <SendIcon />
             </button>
-          </form>
-          <p className="hint">
-            {choices.length > 0
-              ? "الأسماء أمثلة داخل هذا المشروع: نورة، فهد، ولمى. ليست حسابات الشركة."
-              : "المسودة تبقى على هذا الجهاز. ما ينرسل إيميل، وما فيه ربط بنظام التسليم."}
-          </p>
+          </div>
+          {choices.length > 0 && (
+            <p className="hint">الأسماء أمثلة داخل هذا المشروع: نورة، فهد، ولمى. ليست حسابات الشركة.</p>
+          )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }
 
-function BrandOrb() {
+function Mark({ className }: { className?: string }) {
   return (
-    <div className="brand-orb" aria-hidden="true">
-      <span className="blob sand"><i /></span>
-      <span className="blob navy"><i /></span>
-      <span className="blob gold"><i /></span>
-      <span className="blob stone"><i /></span>
-      <span className="blob mid"><i /></span>
-    </div>
+    <svg className={className} viewBox="0 0 100 100" aria-hidden="true">
+      <path fill="#C2B39C" d={MARK_PATH} />
+    </svg>
   );
 }
 
-function ArrowUp() {
+function MenuIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 19V6M12 6l-6 6M12 6l6 6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function PlusIcon({ small = false }: { small?: boolean }) {
+  return (
+    <svg width={small ? 20 : undefined} height={small ? 20 : undefined} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 19V5M5 12l7-7 7 7" />
     </svg>
   );
 }
