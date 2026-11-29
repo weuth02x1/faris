@@ -64,9 +64,9 @@ describe("handover api", () => {
     expect(assigneeMail[0].href).toBe(`/approve/${token}`);
     expect(leaked).not.toContain(token);
 
-    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, stranger)).status).toBe(404);
+    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, stranger)).status).toBe(403);
     expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, shahad)).status).toBe(404);
-    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, unverifiedHr)).status).toBe(404);
+    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, unverifiedHr)).status).toBe(403);
     const approved = await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, noura);
     expect(approved.status).toBe(200);
     expect((approved.body as { request: { status: string } }).request.status).toBe("awaiting_hr");
@@ -75,7 +75,7 @@ describe("handover api", () => {
     expect((await dispatch("GET", "/api/hr", undefined, stranger)).status).toBe(403);
     expect((await dispatch("GET", "/api/hr", undefined, shahad)).status).toBe(403);
     expect((await dispatch("GET", "/api/me", undefined, unverifiedHr)).body).toMatchObject({ hr: false });
-    expect((await dispatch("GET", "/api/mail", undefined, unverifiedHr)).body).toEqual([]);
+    expect((await dispatch("GET", "/api/mail", undefined, unverifiedHr)).status).toBe(403);
     const hrForHind = (await dispatch("GET", "/api/hr", undefined, hind)).body as { request: { id: string } }[];
     expect(hrForHind.map((row) => row.request.id)).toContain(request.id);
     expect(JSON.stringify(hrForHind)).not.toContain(token);
@@ -86,7 +86,7 @@ describe("handover api", () => {
     const issued = await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, hind);
     expect((issued.body as { request: { status: string } }).request.status).toBe("issued");
 
-    expect((await dispatch("GET", `/api/form/${request.id}`, undefined, stranger)).status).toBe(404);
+    expect((await dispatch("GET", `/api/form/${request.id}`, undefined, stranger)).status).toBe(403);
     expect((await dispatch("GET", `/api/form/${request.id}`, undefined, shahad)).status).toBe(200);
     const finalMail = (await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null }[];
     expect(finalMail.some((letter) => letter.href === `/form/${request.id}`)).toBe(true);
@@ -111,5 +111,14 @@ describe("handover api", () => {
     const { dispatch } = api();
     const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" }, shahad);
     expect(result.status).toBe(400);
+    expect((await dispatch("POST", "/api/requests", leave, stranger)).status).toBe(403);
+    expect((await dispatch("POST", "/api/requests", leave, unverifiedHr)).status).toBe(403);
+    const directory = await dispatch("GET", "/api/directory", undefined, shahad);
+    expect(JSON.stringify(directory.body)).not.toContain("@");
+    expect(JSON.stringify(directory.body)).not.toContain("employeeNumber");
+    expect((await dispatch("GET", "/api/directory", undefined, stranger)).status).toBe(403);
+    const me = (await dispatch("GET", "/api/me", undefined, shahad)).body as { employee: boolean };
+    expect(me.employee).toBe(true);
+    expect((await dispatch("GET", "/api/me", undefined, stranger)).body).toMatchObject({ employee: false });
   });
 });

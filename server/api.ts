@@ -33,9 +33,44 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     }
   }
 
-  function save(store: Store) {
+  function writeStore(store: Store) {
+    const folder = path.dirname(file);
+    fs.mkdirSync(folder, { recursive: true });
+    const tmp = path.join(folder, `.${path.basename(file)}.${process.pid}.tmp`);
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  }
+
+  async function locked<T>(fn: (store: Store, mark: () => void) => T | Promise<T>) {
+    const lock = `${file}.lock`;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(store, null, 2), { mode: 0o600 });
+    const started = Date.now();
+    let handle: number | undefined;
+    while (handle === undefined) {
+      try {
+        handle = fs.openSync(lock, "wx", 0o600);
+      } catch {
+        try {
+          if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) fs.rmSync(lock, { force: true });
+        } catch {
+          /* another request took the lock */
+        }
+        if (Date.now() - started > 2_000) throw new Error("busy");
+        await new Promise((resolve) => setTimeout(resolve, 15));
+      }
+    }
+    let dirty = false;
+    try {
+      const store = load();
+      const result = await fn(store, () => {
+        dirty = true;
+      });
+      if (dirty) writeStore(store);
+      return result;
+    } finally {
+      fs.closeSync(handle);
+      fs.rmSync(lock, { force: true });
+    }
   }
 
   function id() {
@@ -99,18 +134,31 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     const payload = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
     if (!actor?.sub || !actor.email) return { status: 401, body: { error: "لازم تسجيل الدخول." } };
     const who = profile(actor);
-    const store = load();
     const now = new Date().toISOString();
+    const staff = who.employee;
+    const companyOnly = { status: 403, body: { error: "الدخول لموظفي الفارس فقط." } };
 
     if (method === "GET" && parsed.pathname === "/api/me") {
       return {
         status: 200,
-        body: { name: who.name, email: who.email, title: who.employee?.title ?? "مستخدم", hr: who.hr },
+        body: {
+          name: staff ? who.name : actor.name || actor.email,
+          email: actor.email,
+          title: staff?.title ?? "",
+          hr: Boolean(staff?.hr),
+          employee: Boolean(staff),
+        },
       };
     }
 
     if (method === "GET" && parsed.pathname === "/api/directory") {
-      return { status: 200, body: employees };
+      if (!staff) return companyOnly;
+      return {
+        status: 200,
+        body: employees
+          .filter((person) => person.id !== staff.id)
+          .map((person) => ({ id: person.id, name: person.name, department: person.department })),
+      };
     }
 
     if (method === "GET" && parsed.pathname === "/api/ollama") {
@@ -118,10 +166,12 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     }
 
     if (method === "GET" && parsed.pathname === "/api/mail") {
-      return { status: 200, body: mailFor(actor, store) };
+      if (!staff) return companyOnly;
+      return { status: 200, body: await locked((store) => mailFor(actor, store)) };
     }
 
     if (method === "POST" && parsed.pathname === "/api/chat") {
+      if (!staff) return companyOnly;
       const draft = payload.draft as Draft;
       const text = typeof payload.text === "string" ? payload.text.slice(0, 2000) : "";
       const result = turn(draft, text);
@@ -130,6 +180,7 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     }
 
     if (method === "POST" && parsed.pathname === "/api/requests") {
+      if (!staff) return companyOnly;
       const checked = checkLeave(
         {
           recipientId: typeof payload.recipientId === "string" ? payload.recipientId : null,
@@ -145,7 +196,7 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
         id: id(),
         token: id(),
         ownerSub: actor.sub,
-        requesterId: who.employee?.id ?? actor.sub,
+        requesterId: staff.id,
         requesterName: who.name,
         requesterEmail: who.email,
         assigneeId: checked.assignee.id,
@@ -164,8 +215,10 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
       const letter = assigneeLetter(request, checked.assignee, requesterOf(request));
       const written = await phraseReply(`اكتب إيميلًا قصيرًا بهذا المحتوى، واذكر الرابط ${href}:\n${letter}`);
       const requester = requesterOf(request);
-      store.requests.unshift(request);
-      store.mails.unshift(
+      await locked((store, mark) => {
+        mark();
+        store.requests.unshift(request);
+        store.mails.unshift(
         {
           id: id(),
           requestId: request.id,
@@ -186,18 +239,21 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
           href: null,
           createdAt: now,
         },
-      );
-      save(store);
+        );
+      });
       return { status: 201, body: view(request) };
     }
 
     if (method === "GET" && parts[0] === "api" && parts[1] === "approve" && parts[2]) {
-      const request = store.requests.find((item) => item.token === parts[2]);
+      if (!staff) return companyOnly;
+      const request = await locked((store) => store.requests.find((item) => item.token === parts[2]));
       if (!request || !canDecide(actor, request)) return { status: 404, body: { error: "الرابط غير موجود." } };
       return { status: 200, body: view(request) };
     }
 
     if (method === "POST" && parts[0] === "api" && parts[1] === "approve" && parts[2]) {
+      if (!staff) return companyOnly;
+      const outcome = await locked((store, mark) => {
       const request = store.requests.find((item) => item.token === parts[2]);
       if (!request || !canDecide(actor, request)) return { status: 404, body: { error: "الرابط غير موجود." } };
       if (request.status !== "awaiting_assignee") return { status: 409, body: { error: "الطلب اتحدد من قبل." } };
@@ -205,29 +261,33 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
       if (!decision) return { status: 400, body: { error: "اختر الموافقة أو الرفض." } };
       const reason = typeof payload.reason === "string" ? payload.reason.trim() : "";
       if (decision === "reject" && reason.length < 2) return { status: 400, body: { error: "اكتب سبب الرفض." } };
+      mark();
       request.status = decision === "approve" ? "awaiting_hr" : "rejected";
       request.rejectReason = decision === "reject" ? reason : null;
       request.decidedAt = now;
       store.mails.unshift(...decisionMails(request, now, id));
-      save(store);
       return { status: 200, body: view(request) };
+      });
+      return outcome;
     }
 
     if (method === "GET" && parsed.pathname === "/api/hr") {
       if (!who.hr) return { status: 403, body: { error: "هذه الصفحة للموارد البشرية." } };
-      return { status: 200, body: store.requests.map(view) };
+      return { status: 200, body: await locked((store) => store.requests.map(view)) };
     }
 
     if (method === "POST" && parts[0] === "api" && parts[1] === "hr" && parts[2]) {
+      if (!who.hr) return { status: 403, body: { error: "هذا الإجراء للموارد البشرية." } };
+      const outcome = await locked((store, mark) => {
       const request = store.requests.find((item) => item.id === parts[2]);
       if (!request) return { status: 404, body: { error: "الطلب غير موجود." } };
-      if (!who.hr) return { status: 403, body: { error: "هذا الإجراء للموارد البشرية." } };
       if (request.status !== "awaiting_hr") return { status: 409, body: { error: "الطلب مو عند الموارد البشرية الآن." } };
       const action = payload.action === "return" ? "return" : payload.action === "issue" ? "issue" : null;
       if (!action) return { status: 400, body: { error: "حدد الإجراء." } };
       if (action === "return") {
         const note = typeof payload.note === "string" ? payload.note.trim() : "";
         if (note.length < 2) return { status: 400, body: { error: "اكتب سبب الإرجاع." } };
+        mark();
         request.status = "returned";
         request.hrNote = note;
         const requester = requesterOf(request);
@@ -242,16 +302,19 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
           createdAt: now,
         });
       } else {
+        mark();
         request.status = "issued";
         request.issuedAt = now;
         store.mails.unshift(...issueMails(request, now, id));
       }
-      save(store);
       return { status: 200, body: view(request) };
+      });
+      return outcome;
     }
 
     if (method === "GET" && parts[0] === "api" && parts[1] === "form" && parts[2]) {
-      const request = store.requests.find((item) => item.id === parts[2]);
+      if (!staff) return companyOnly;
+      const request = await locked((store) => store.requests.find((item) => item.id === parts[2]));
       if (!request || !canSeeForm(actor, request)) return { status: 404, body: { error: "النموذج غير موجود." } };
       if (request.status !== "issued") return { status: 409, body: { error: "النموذج ما صدر بعد." } };
       return { status: 200, body: view(request) };

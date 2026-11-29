@@ -9,7 +9,6 @@ import {
   type Intent,
   type Person,
 } from "./dialogue";
-import { employeeById } from "./directory";
 import { LightField } from "./LightField";
 import { Mark } from "./mark";
 import { ApprovePage, FormPage, HrPage, MailPage } from "./pages";
@@ -39,7 +38,7 @@ type Recog = {
 
 const STORAGE_KEY = "faris-chats";
 
-type Me = { name: string; email: string; title: string; hr: boolean };
+type Me = { name: string; email: string; title: string; hr: boolean; employee: boolean };
 
 const intents: Intent[] = [
   "vacation",
@@ -160,7 +159,7 @@ function ChatApp() {
   const [sendError, setSendError] = useState("");
   const [handedOff, setHandedOff] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
-  const [signedOut, setSignedOut] = useState(false);
+  const [access, setAccess] = useState<"loading" | "signedOut" | "guest" | "staff">("loading");
   const threadRef = useRef<HTMLElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -170,8 +169,8 @@ function ChatApp() {
 
   const filled = rows(draft).map(([label, value]) => {
     if (label !== "يوصل إلى" || !draft.recipientId) return [label, value] as [string, string];
-    const person = employeeById(draft.recipientId);
-    return [label, person ? `${person.name} · ${person.email}` : value] as [string, string];
+    const person = samplePeople.find((item) => item.id === draft.recipientId);
+    return [label, person ? personLabel(person) : value] as [string, string];
   });
   const chatting = bubbles.length > 0;
   const canSend = text.trim().length > 0 || pending.length > 0;
@@ -197,13 +196,18 @@ function ChatApp() {
     fetch("/api/me")
       .then(async (response) => {
         if (response.status === 401) {
-          setSignedOut(true);
+          setAccess("signedOut");
           return;
         }
-        if (!response.ok) return;
-        setMe((await response.json()) as Me);
+        if (!response.ok) {
+          setAccess("signedOut");
+          return;
+        }
+        const body = (await response.json()) as Me;
+        setMe(body);
+        setAccess(body.employee ? "staff" : "guest");
       })
-      .catch(() => setSignedOut(true));
+      .catch(() => setAccess("signedOut"));
     fetch("/api/ollama")
       .then((response) => (response.ok ? response.json() : null))
       .then((body) => {
@@ -268,8 +272,8 @@ function ChatApp() {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ draft, text: clean }),
         });
-        if (response.status === 401) {
-          setSignedOut(true);
+        if (response.status === 401 || response.status === 403) {
+          setAccess(response.status === 401 ? "signedOut" : "guest");
           return;
         }
         if (!response.ok) throw new Error("chat");
@@ -479,15 +483,21 @@ function ChatApp() {
       </header>
 
       <main>
-        {signedOut && (
+        {access !== "staff" && (
           <section className="hero">
             <Mark className="mark" />
-            <h1>الدخول من حساب كيرسر</h1>
-            <p className="example">الصفحة ما تكمل بدون هوية. سجّل الدخول ثم أعد فتح فارس.</p>
+            <h1>دخول موظفي الفارس</h1>
+            <p className="example">
+              {access === "guest"
+                ? `${me?.email ?? "هذا الحساب"} مو ضمن دليل الشركة. الدخول لإيميل الموظف الموثّق فقط.`
+                : access === "loading"
+                  ? "نتحقق من حساب الشركة."
+                  : "الموقع خاص بالشركة. سجّل الدخول من كيرسر بإيميل الفارس الموثّق."}
+            </p>
           </section>
         )}
 
-        {!signedOut && !chatting && (
+        {access === "staff" && !chatting && (
           <section className="hero">
             <Mark className="mark" />
             <h1>{me ? `مرحبا ${me.name}، وش نجهّز لك اليوم؟` : "مرحبا، وش نجهّز لك اليوم؟"}</h1>
@@ -495,7 +505,7 @@ function ChatApp() {
           </section>
         )}
 
-        {chatting && (
+        {access === "staff" && chatting && (
           <section className="thread" ref={threadRef} aria-live="polite">
             {bubbles.map((bubble, index) => (
               <div key={index} className={bubble.from === "user" ? "msg user" : "msg bot"}>
@@ -521,7 +531,7 @@ function ChatApp() {
           </section>
         )}
 
-        {!signedOut && <div className="composer">
+        {access === "staff" && <div className="composer">
           {filled.length > 0 && (
             <section className="draft" aria-label="المسودة">
               <div className="draft-head">
@@ -539,7 +549,7 @@ function ChatApp() {
               {ready && !handedOff && draft.intent === "vacation" && draft.recipientId && (
                 <div className="actions">
                   <button type="button" className="solid" disabled={sending} onClick={() => submitLeave()}>
-                    أرسلها إلى {employeeById(draft.recipientId)?.name} على إيميله
+                    أرسلها إلى {samplePeople.find((person) => person.id === draft.recipientId)?.name}
                   </button>
                   {sendError && <p className="warn">{sendError}</p>}
                 </div>
