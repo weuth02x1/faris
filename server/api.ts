@@ -18,7 +18,7 @@ import { ollamaStatus, phraseReply } from "./ollama";
 
 type Store = { requests: LeaveRequest[]; mails: Mail[] };
 
-export type Actor = { sub: string; email: string; name: string };
+export type Actor = { sub: string; email: string; name: string; emailVerified: boolean };
 
 function emptyStore(): Store {
   return { requests: [], mails: [] };
@@ -42,8 +42,13 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     return randomBytes(8).toString("hex");
   }
 
+  function verifiedEmployee(actor: Actor) {
+    if (actor.emailVerified !== true) return null;
+    return employees.find((person) => sameEmail(person.email, actor.email)) ?? null;
+  }
+
   function profile(actor: Actor) {
-    const employee = employees.find((person) => sameEmail(person.email, actor.email)) ?? null;
+    const employee = verifiedEmployee(actor);
     return {
       employee,
       hr: Boolean(employee?.hr),
@@ -66,21 +71,26 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
   }
 
   function mailFor(actor: Actor, store: Store) {
-    return store.mails.filter((letter) => sameEmail(letter.to, actor.email));
+    const employee = verifiedEmployee(actor);
+    if (!employee) return [];
+    return store.mails.filter((letter) => sameEmail(letter.to, employee.email));
   }
 
   function canSeeForm(actor: Actor, request: LeaveRequest) {
-    const who = profile(actor);
-    if (who.hr || owns(actor, request)) return true;
+    if (owns(actor, request)) return true;
+    const employee = verifiedEmployee(actor);
+    if (!employee) return false;
+    if (employee.hr) return true;
     const requester = requesterOf(request);
     const assignee = employeeById(request.assigneeId);
     const manager = employeeById(requester.managerId);
-    return [requester, assignee, manager].some((person) => person && sameEmail(person.email, actor.email));
+    return [requester, assignee, manager].some((person) => person?.id === employee.id);
   }
 
   function canDecide(actor: Actor, request: LeaveRequest) {
+    const employee = verifiedEmployee(actor);
     const assignee = employeeById(request.assigneeId);
-    return owns(actor, request) || Boolean(assignee && sameEmail(assignee.email, actor.email));
+    return Boolean(employee && assignee && employee.id === assignee.id);
   }
 
   async function dispatch(method: string, url: string, body?: unknown, actor?: Actor | null) {
@@ -172,8 +182,8 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
           to: requester.email,
           toName: requester.name,
           subject: `انرسل طلب إجازتك إلى ${checked.assignee.name}`,
-          body: `انرسل الطلب إلى ${checked.assignee.name} على ${checked.assignee.email}. افتح الرابط عشان تكمل الموافقة من حسابك، أو ينتظرها المستلم.`,
-          href,
+          body: `انرسل الطلب إلى ${checked.assignee.name} على ${checked.assignee.email}. الموافقة تصير من بريدها، وبعدها الموارد البشرية تصدر النموذج.`,
+          href: null,
           createdAt: now,
         },
       );
@@ -204,14 +214,14 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     }
 
     if (method === "GET" && parsed.pathname === "/api/hr") {
-      const visible = who.hr ? store.requests : store.requests.filter((item) => owns(actor, item));
-      return { status: 200, body: visible.map(view) };
+      if (!who.hr) return { status: 403, body: { error: "هذه الصفحة للموارد البشرية." } };
+      return { status: 200, body: store.requests.map(view) };
     }
 
     if (method === "POST" && parts[0] === "api" && parts[1] === "hr" && parts[2]) {
       const request = store.requests.find((item) => item.id === parts[2]);
       if (!request) return { status: 404, body: { error: "الطلب غير موجود." } };
-      if (!who.hr && !owns(actor, request)) return { status: 403, body: { error: "هذا الإجراء للموارد البشرية أو لصاحب الطلب." } };
+      if (!who.hr) return { status: 403, body: { error: "هذا الإجراء للموارد البشرية." } };
       if (request.status !== "awaiting_hr") return { status: 409, body: { error: "الطلب مو عند الموارد البشرية الآن." } };
       const action = payload.action === "return" ? "return" : payload.action === "issue" ? "issue" : null;
       if (!action) return { status: 400, body: { error: "حدد الإجراء." } };

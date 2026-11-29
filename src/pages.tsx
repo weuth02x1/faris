@@ -217,7 +217,7 @@ export function HrPage() {
     <Shell>
       <section className="sheet">
         <h1>الموارد البشرية</h1>
-        <p className="lead">بعد موافقة الموظف، يصدر النموذج من هنا أو يرجع الطلب لصاحبه.</p>
+        <p className="lead">بعد موافقة الموظف المستلم، مسؤولة الموارد تصدر النموذج من هنا أو ترجع الطلب لصاحبه.</p>
         {error && <p className="warn">{error}</p>}
         {waiting.length === 0 && <p className="lead">ما فيه طلبات وصلت للموارد.</p>}
         <div className="stack">

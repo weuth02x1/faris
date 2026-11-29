@@ -64,11 +64,20 @@ export function handoverApi(): Plugin {
       }
 
       const identity = await getIdentity(req);
-      if (!identity.verified || identity.kind !== "person" || !identity.email) {
+      if (!identity.verified || identity.kind !== "person") {
         send(res, 401, { error: "لازم تسجيل الدخول." });
         return;
       }
-      const actor: Actor = { sub: identity.sub, email: identity.email, name: identity.name };
+      if (!identity.email || identity.emailVerified !== true) {
+        send(res, 401, { error: "الإيميل غير موثّق." });
+        return;
+      }
+      const actor: Actor = {
+        sub: identity.sub,
+        email: identity.email,
+        name: identity.name,
+        emailVerified: true,
+      };
       const api = identity.stage === "preview" ? preview : production;
       const result = await api.dispatch(req.method ?? "GET", url, body, actor);
       send(res, result.status, result.body);

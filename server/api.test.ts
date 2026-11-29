@@ -16,10 +16,11 @@ afterEach(() => {
   for (const file of files.splice(0)) fs.rmSync(file, { force: true });
 });
 
-const shahad: Actor = { sub: "user:shahad", email: "shahad@alfarisgrp.com", name: "شهد" };
-const noura: Actor = { sub: "user:noura", email: "noura@alfarisgrp.com", name: "نورة" };
-const hind: Actor = { sub: "user:hind", email: "hind@alfarisgrp.com", name: "هند" };
-const stranger: Actor = { sub: "user:stranger", email: "stranger@example.com", name: "غريب" };
+const shahad: Actor = { sub: "user:shahad", email: "shahad@alfarisgrp.com", name: "شهد", emailVerified: true };
+const noura: Actor = { sub: "user:noura", email: "noura@alfarisgrp.com", name: "نورة", emailVerified: true };
+const hind: Actor = { sub: "user:hind", email: "hind@alfarisgrp.com", name: "هند", emailVerified: true };
+const stranger: Actor = { sub: "user:stranger", email: "stranger@example.com", name: "غريب", emailVerified: true };
+const unverifiedHr: Actor = { sub: "user:fake-hr", email: "hind@alfarisgrp.com", name: "هند", emailVerified: false };
 
 const leave = {
   recipientId: "noura",
@@ -53,27 +54,35 @@ describe("handover api", () => {
     expect(request.requesterEmail).toBe("shahad@alfarisgrp.com");
     expect(request).not.toHaveProperty("token");
 
-    const ownMail = (await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null }[];
+    const ownMail = (await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null; body: string }[];
     const assigneeMail = (await dispatch("GET", "/api/mail", undefined, noura)).body as { to: string; href: string | null }[];
     const leaked = JSON.stringify(await dispatch("GET", "/api/mail", undefined, stranger));
-    const token = tokenFrom(ownMail);
+    const token = tokenFrom(assigneeMail);
+    expect(ownMail.every((letter) => !letter.href?.includes("/approve/"))).toBe(true);
+    expect(JSON.stringify(ownMail)).not.toContain(token);
     expect(assigneeMail[0].to).toBe("noura@alfarisgrp.com");
     expect(assigneeMail[0].href).toBe(`/approve/${token}`);
     expect(leaked).not.toContain(token);
 
     expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, stranger)).status).toBe(404);
+    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, shahad)).status).toBe(404);
+    expect((await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, unverifiedHr)).status).toBe(404);
     const approved = await dispatch("POST", `/api/approve/${token}`, { decision: "approve" }, noura);
     expect(approved.status).toBe(200);
     expect((approved.body as { request: { status: string } }).request.status).toBe("awaiting_hr");
     expect(JSON.stringify(approved.body)).not.toContain(token);
 
-    const hrForStranger = (await dispatch("GET", "/api/hr", undefined, stranger)).body as { request: { id: string } }[];
-    expect(hrForStranger.map((row) => row.request.id)).not.toContain(request.id);
+    expect((await dispatch("GET", "/api/hr", undefined, stranger)).status).toBe(403);
+    expect((await dispatch("GET", "/api/hr", undefined, shahad)).status).toBe(403);
+    expect((await dispatch("GET", "/api/me", undefined, unverifiedHr)).body).toMatchObject({ hr: false });
+    expect((await dispatch("GET", "/api/mail", undefined, unverifiedHr)).body).toEqual([]);
     const hrForHind = (await dispatch("GET", "/api/hr", undefined, hind)).body as { request: { id: string } }[];
     expect(hrForHind.map((row) => row.request.id)).toContain(request.id);
     expect(JSON.stringify(hrForHind)).not.toContain(token);
 
     expect((await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, stranger)).status).toBe(403);
+    expect((await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, shahad)).status).toBe(403);
+    expect((await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, unverifiedHr)).status).toBe(403);
     const issued = await dispatch("POST", `/api/hr/${request.id}`, { action: "issue" }, hind);
     expect((issued.body as { request: { status: string } }).request.status).toBe("issued");
 
@@ -87,10 +96,10 @@ describe("handover api", () => {
     const { dispatch } = api();
     const created = await dispatch("POST", "/api/requests", leave, shahad);
     const request = (created.body as { request: { id: string } }).request;
-    const token = tokenFrom((await dispatch("GET", "/api/mail", undefined, shahad)).body as { href: string | null }[]);
-    const missing = await dispatch("POST", `/api/approve/${token}`, { decision: "reject", reason: " " }, shahad);
+    const token = tokenFrom((await dispatch("GET", "/api/mail", undefined, noura)).body as { href: string | null }[]);
+    const missing = await dispatch("POST", `/api/approve/${token}`, { decision: "reject", reason: " " }, noura);
     expect(missing.status).toBe(400);
-    const rejected = await dispatch("POST", `/api/approve/${token}`, { decision: "reject", reason: "عندي تسليم ثاني" }, shahad);
+    const rejected = await dispatch("POST", `/api/approve/${token}`, { decision: "reject", reason: "عندي تسليم ثاني" }, noura);
     expect((rejected.body as { request: { status: string } }).request.status).toBe("rejected");
     const form = await dispatch("GET", `/api/form/${request.id}`, undefined, shahad);
     expect(form.status).toBe(409);
