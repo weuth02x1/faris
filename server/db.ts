@@ -1,7 +1,4 @@
-import { readFile, readdir } from "node:fs/promises";
-import { createRequire } from "node:module";
-import path from "node:path";
-import pg from "pg";
+import type pg from "pg";
 
 export type Query = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
 
@@ -19,13 +16,23 @@ type LocalDb = {
 };
 
 let local: Promise<LocalDb> | undefined;
+let pgClient: Promise<typeof import("pg").default> | undefined;
 
-function migrationsDir() {
-  return path.join(process.cwd(), "migrations");
+function guardRuntime() {
+  const nav = globalThis.navigator as { userAgent?: string } | undefined;
+  if (nav && typeof nav.userAgent === "string") return;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { userAgent: "Node" } });
 }
 
-function postgresPool() {
+function loadPg() {
+  guardRuntime();
+  pgClient ??= import("pg").then((mod) => mod.default);
+  return pgClient;
+}
+
+async function postgresPool() {
   if (!pool) {
+    const pg = await loadPg();
     pool = new pg.Pool({ connectionString: databaseUrl, max: 5 });
     pool.on("error", () => undefined);
   }
@@ -45,7 +52,7 @@ export function shared(): Database {
 
 async function queryShared<T>(text: string, params: unknown[] = []): Promise<T[]> {
   if (databaseUrl !== "") {
-    return (await postgresPool().query(text, params)).rows as T[];
+    return (await (await postgresPool()).query(text, params)).rows as T[];
   }
   const db = await localDatabase();
   return (await db.query<T>(text, params)).rows;
@@ -53,7 +60,7 @@ async function queryShared<T>(text: string, params: unknown[] = []): Promise<T[]
 
 async function transactionShared<T>(fn: (query: Query) => Promise<T>): Promise<T> {
   if (databaseUrl !== "") {
-    const client = await postgresPool().connect();
+    const client = await (await postgresPool()).connect();
     const query: Query = async <T>(text: string, params: unknown[] = []) => (await client.query(text, params)).rows as T[];
     try {
       await client.query("begin");
@@ -68,7 +75,7 @@ async function transactionShared<T>(fn: (query: Query) => Promise<T>): Promise<T
     }
   }
   const db = await localDatabase();
-  const query: Query = async <T>(text: string, params: unknown[] = []) => (await db.query(text, params)).rows as T[];
+  const query: Query = async <T>(text: string, params: unknown[] = []) => (await db.query<T>(text, params)).rows as T[];
   await db.exec("begin");
   try {
     const result = await fn(query);
@@ -88,14 +95,21 @@ async function localDatabase() {
   return local;
 }
 
-function openLocal(): LocalDb {
-  const require = createRequire(path.join(process.cwd(), "package.json"));
-  const loaded = require("@electric-sql/" + "pglite") as { PGlite: new () => LocalDb };
+async function openLocal(): Promise<LocalDb> {
+  const { createRequire } = await import("node:module");
+  const { join } = await import("node:path");
+  const require = createRequire(join(process.cwd(), "package.json"));
+  const loaded = require(["@electric-sql", "pglite"].join("/")) as { PGlite: new () => LocalDb };
   return new loaded.PGlite();
 }
 
+async function migrationsDir() {
+  const { join } = await import("node:path");
+  return join(process.cwd(), "migrations");
+}
+
 async function startLocal() {
-  const db = openLocal();
+  const db = await openLocal();
   await applyMigrations(async (script) => {
     await db.exec(script);
   });
@@ -103,14 +117,17 @@ async function startLocal() {
 }
 
 async function applyMigrations(run: (script: string) => Promise<void>) {
-  const files = (await readdir(migrationsDir()).catch(() => [])).filter((file) => file.endsWith(".sql")).sort();
+  const { readdir, readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const dir = await migrationsDir();
+  const files = (await readdir(dir).catch(() => [])).filter((file) => file.endsWith(".sql")).sort();
   for (const file of files) {
-    await run(await readFile(path.join(migrationsDir(), file), "utf8"));
+    await run(await readFile(join(dir, file), "utf8"));
   }
 }
 
 export async function createTestDatabase(): Promise<Database> {
-  const db = openLocal();
+  const db = await openLocal();
   await applyMigrations(async (script) => {
     await db.exec(script);
   });

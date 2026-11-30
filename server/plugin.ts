@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable } from "node:stream";
-import type { Plugin } from "vite";
 import { getIdentity } from "../cursor/identity";
 import { createApi, type Actor } from "./api";
 import { blockedPath, fetchSiteAllowed, header, jsonContentType, originAllowed, readBody, securityHeaders } from "./guard";
@@ -21,8 +20,11 @@ function send(res: ServerResponse, status: number, body: unknown, secure: boolea
   res.end(JSON.stringify(body));
 }
 
-export function handoverApi(): Plugin & {
+export function handoverApi(): {
+  name: string;
   handle: (req: IncomingMessage, res: ServerResponse, next: () => void) => Promise<void>;
+  configureServer: (server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) => void;
+  configurePreviewServer: (server: { middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) => void;
 } {
   const api = createApi();
   const attach = (middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
@@ -153,8 +155,9 @@ export function handoverApi(): Plugin & {
 export async function handleWeb(request: Request) {
   try {
     return await respond(request);
-  } catch {
-    return new Response(JSON.stringify({ error: "تعذر التنفيذ." }), {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "تعذر التنفيذ.";
+    return new Response(JSON.stringify({ error: message.replace(/\s+/g, " ").slice(0, 180) }), {
       status: 500,
       headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
     });

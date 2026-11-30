@@ -1,11 +1,11 @@
-import { handleWeb } from "../server/plugin";
+import { callWeb } from "../server/call";
 
 export const runtime = "nodejs";
 
-export async function GET(request: Request) {
-  return handleWeb(request);
+export function GET(request: Request) {
+  return callWeb(request);
 }
 
-export async function POST(request: Request) {
-  return handleWeb(request);
+export function POST(request: Request) {
+  return callWeb(request);
 }
