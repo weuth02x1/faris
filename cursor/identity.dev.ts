@@ -6,8 +6,8 @@ import type { DevViewer } from "./identity.js";
 
 export const DEV_VIEWER: DevViewer | null = {
   sub: "user:dev",
-  email: "shahad@alfarisgrp.com",
-  name: "شهد",
+  email: "viewer@example.com",
+  name: "معاينة",
   teamId: 1,
   teamRole: "admin",
 };

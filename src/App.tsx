@@ -3,7 +3,6 @@ import {
   emptyDraft,
   intentLabel,
   personLabel,
-  samplePeople,
   turn,
   type Draft,
   type Intent,
@@ -50,8 +49,8 @@ const intents: Intent[] = [
   "other",
 ];
 
-function rows(draft: Draft) {
-  const who = samplePeople.find((person) => person.id === draft.recipientId);
+function rows(draft: Draft, people: Person[]) {
+  const who = people.find((person) => person.id === draft.recipientId);
   const items: [string, string][] = [];
   if (draft.intent) items.push(["الطلب", intentLabel(draft.intent)]);
   if (draft.start) items.push(["التاريخ", draft.start]);
@@ -262,7 +261,7 @@ function LoginScreen({
                   type="password"
                   value={password}
                   autoComplete={hasPassword ? "current-password" : "new-password"}
-                  minLength={8}
+                  minLength={10}
                   required
                   onChange={(event) => setPassword(event.target.value)}
                 />
@@ -322,6 +321,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [micReady, setMicReady] = useState(false);
   const [canInstall, setCanInstall] = useState(false);
   const [ollama, setOllama] = useState("");
+  const [directory, setDirectory] = useState<Person[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [handedOff, setHandedOff] = useState(false);
@@ -332,9 +332,9 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const installRef = useRef<{ prompt: () => Promise<void> } | null>(null);
   const fileId = useRef(0);
 
-  const filled = rows(draft).map(([label, value]) => {
+  const filled = rows(draft, directory).map(([label, value]) => {
     if (label !== "يوصل إلى" || !draft.recipientId) return [label, value] as [string, string];
-    const person = samplePeople.find((item) => item.id === draft.recipientId);
+    const person = directory.find((item) => item.id === draft.recipientId);
     return [label, person ? personLabel(person) : value] as [string, string];
   });
   const chatting = bubbles.length > 0;
@@ -358,6 +358,18 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
 
   useEffect(() => {
     setMicReady(speechCtor() !== null);
+    fetch("/api/directory")
+      .then((response) => (response.ok ? response.json() : []))
+      .then((body) => {
+        if (!Array.isArray(body)) return;
+        setDirectory(
+          body.filter(
+            (person): person is Person =>
+              Boolean(person) && typeof person.id === "string" && typeof person.name === "string" && typeof person.department === "string",
+          ),
+        );
+      })
+      .catch(() => setDirectory([]));
     fetch("/api/ollama")
       .then((response) => (response.ok ? response.json() : null))
       .then((body) => {
@@ -429,7 +441,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
         if (!response.ok) throw new Error("chat");
         result = await response.json();
       } catch {
-        result = turn(draft, clean);
+        result = turn(draft, clean, directory);
       }
     }
     const nextDraft = result?.draft ?? draft;
@@ -521,7 +533,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
     setBubbles(chat.messages);
     setDraft(chat.draft);
     setReady(chat.ready);
-    setChoices(samplePeople.filter((person) => chat.choiceIds.includes(person.id)));
+    setChoices(directory.filter((person) => chat.choiceIds.includes(person.id)));
     setText("");
     setPending([]);
     setDrawer(false);
@@ -708,7 +720,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
               {ready && !handedOff && draft.intent === "vacation" && draft.recipientId && (
                 <div className="actions">
                   <button type="button" className="solid" disabled={sending} onClick={() => submitLeave()}>
-                    أرسلها إلى {samplePeople.find((person) => person.id === draft.recipientId)?.name}
+                    أرسلها إلى {directory.find((person) => person.id === draft.recipientId)?.name}
                   </button>
                   {sendError && <p className="warn">{sendError}</p>}
                 </div>
@@ -789,7 +801,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
             </button>
           </div>
           {choices.length > 0 && (
-            <p className="hint">الأسماء من دليل تجريبي على نطاق الفارس: نورة، فهد، ولمى. ليست حسابات حقيقية.</p>
+            <p className="hint">الأسماء من دليل الموظفين.</p>
           )}
         </div>
       </main>

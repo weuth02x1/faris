@@ -132,10 +132,16 @@ export function createApi(
     }
   }
 
-  async function noteFailure(actor: Actor, attempt: Row[], lockedUntil: Date | null) {
-    const expired = Boolean(lockedUntil && lockedUntil.getTime() <= Date.now());
-    const fresh = !attempt[0] || expired ? 1 : Number(attempt[0]?.failures ?? 0) + 1;
-    const until = fresh >= 8 ? new Date(Date.now() + 10 * 60 * 1000).toISOString() : null;
+  function stillLocked(attempt: Row[]) {
+    const until = attempt[0]?.locked_until ? new Date(String(attempt[0].locked_until)) : null;
+    return Boolean(until && until.getTime() > Date.now());
+  }
+
+  async function noteFailure(actor: Actor, attempt: Row[], limit = 8) {
+    const fresh = Number(attempt[0]?.failures ?? 0) + 1;
+    const steps = Math.max(0, fresh - limit);
+    const minutes = fresh >= limit ? Math.min(24 * 60, 10 * 2 ** Math.min(steps, 7)) : 0;
+    const until = minutes ? new Date(Date.now() + minutes * 60 * 1000).toISOString() : null;
     await database.query(
       `insert into login_attempts (viewer_sub, failures, locked_until) values ($1,$2,$3)
        on conflict (viewer_sub) do update set failures = $2, locked_until = $3`,
@@ -164,15 +170,12 @@ export function createApi(
   async function login(actor: Actor, body?: unknown) {
     if (!actor?.emailVerified || !actor.sub || !actor.email) return { status: 401, body: { error: "سجل الدخول." } };
     const attempt = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [actor.sub]);
-    const lockedUntil = attempt[0]?.locked_until ? new Date(String(attempt[0].locked_until)) : null;
-    if (lockedUntil && lockedUntil.getTime() > Date.now() && Number(attempt[0]?.failures ?? 0) >= 8) {
-      return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
-    }
+    if (stillLocked(attempt)) return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
     const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown }) : {};
     const email = companyEmail(payload.email) ?? "";
     const password = typeof payload.password === "string" ? payload.password : "";
     if (!companyEmail(actor.email) || !email) {
-      await noteFailure(actor, attempt, lockedUntil);
+      await noteFailure(actor, attempt);
       return { status: 403, body: { error: "الدخول يكون بإيميل حسابك إذا كان ضمن موظفي الشركة." } };
     }
     const rows = await database.query<Row>(
@@ -181,17 +184,17 @@ export function createApi(
     );
     const employee = rows[0];
     if (!employee || !sameEmail(String(employee.email), email)) {
-      await noteFailure(actor, attempt, lockedUntil);
+      await noteFailure(actor, attempt);
       return { status: 403, body: { error: "الدخول يكون بإيميل حسابك إذا كان ضمن موظفي الشركة." } };
     }
-    if (password.length < 8 || password.length > 200) {
-      return { status: 400, body: { error: "كلمة المرور ٨ أحرف على الأقل." } };
+    if (password.length < 10 || password.length > 200) {
+      return { status: 400, body: { error: "كلمة المرور ١٠ أحرف على الأقل." } };
     }
     const stored = typeof employee.password_hash === "string" ? employee.password_hash : "";
     if (!stored) {
       await database.query("update employees set password_hash = $2 where id = $1 and password_hash is null", [employee.id, await hashPassword(password)]);
     } else if (!(await verifyPassword(password, stored))) {
-      await noteFailure(actor, attempt, lockedUntil);
+      await noteFailure(actor, attempt);
       return { status: 403, body: { error: "الإيميل أو كلمة المرور غير صحيحة." } };
     }
     await database.query("delete from login_attempts where viewer_sub = $1", [actor.sub]);
@@ -230,16 +233,25 @@ export function createApi(
     const payload = body && typeof body === "object" ? (body as { email?: unknown }) : {};
     const email = companyEmail(payload.email);
     if (!email) return { status: 400, body: { error: "الإيميل لازم يكون من نطاق الفارس." } };
+    const codeKey = `code:${email}`;
+    const locked = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [codeKey]);
+    if (stillLocked(locked)) return { status: 429, body: { error: "حاولي بعد قليل." } };
     const recent = await database.query<Row>(
-      "select count(*)::int as count from email_codes where lower(email) = lower($1) and created_at > now() - interval '15 minutes'",
+      "select count(*)::int as count from code_sends where lower(email) = lower($1) and created_at > now() - interval '15 minutes'",
       [email],
     );
-    const hour = await database.query<Row>("select count(*)::int as count from email_codes where created_at > now() - interval '1 hour'");
-    if (Number(recent[0]?.count ?? 0) >= 3 || Number(hour[0]?.count ?? 0) >= 40) {
+    const day = await database.query<Row>(
+      "select count(*)::int as count from code_sends where lower(email) = lower($1) and created_at > now() - interval '1 day'",
+      [email],
+    );
+    const hour = await database.query<Row>("select count(*)::int as count from code_sends where created_at > now() - interval '1 hour'");
+    if (Number(recent[0]?.count ?? 0) >= 3 || Number(day[0]?.count ?? 0) >= 6 || Number(hour[0]?.count ?? 0) >= 40) {
       return { status: 429, body: { error: "حاولي بعد قليل." } };
     }
     const code = nextCode();
     if (!/^\d{6}$/.test(code)) return { status: 500, body: { error: "تعذر إرسال الرمز." } };
+    await database.query("insert into code_sends (id, email) values ($1,$2)", [id(), email]);
+    await database.query("delete from code_sends where created_at < now() - interval '1 day'");
     const codeId = id();
     await database.query("delete from email_codes where lower(email) = lower($1) or created_at < now() - interval '1 day'", [email]);
     await database.query(
@@ -255,17 +267,30 @@ export function createApi(
   }
 
   async function takeCode(email: string, code: string) {
-    if (!/^\d{6}$/.test(code)) return false;
+    if (!/^\d{6}$/.test(code)) return "bad" as const;
     const rows = await database.query<Row>(
-      `select id, code_hash from email_codes
+      `select id, code_hash, attempts from email_codes
        where lower(email) = lower($1) and used_at is null and expires_at > now()
        order by created_at desc limit 1`,
       [email],
     );
     const row = rows[0];
-    if (!row || typeof row.code_hash !== "string" || !(await verifyPassword(code, row.code_hash))) return false;
+    if (!row || typeof row.code_hash !== "string") return "bad" as const;
+    if (Number(row.attempts ?? 0) >= 5) {
+      await database.query("update email_codes set used_at = now() where id = $1 and used_at is null", [row.id]);
+      return "bad" as const;
+    }
+    if (!(await verifyPassword(code, row.code_hash))) {
+      await database.query(
+        `update email_codes
+         set attempts = attempts + 1, used_at = case when attempts + 1 >= 5 then now() else used_at end
+         where id = $1 and used_at is null`,
+        [row.id],
+      );
+      return "bad" as const;
+    }
     const used = await database.query<Row>("update email_codes set used_at = now() where id = $1 and used_at is null returning id", [row.id]);
-    return used.length > 0;
+    return used.length > 0 ? ("ok" as const) : ("bad" as const);
   }
 
   function sessionFor(employee: Row) {
@@ -296,13 +321,12 @@ export function createApi(
     const password = typeof payload.password === "string" ? payload.password : "";
     const code = typeof payload.code === "string" ? payload.code.trim() : "";
     if (!email) return { status: 403, body: { error: "الإيميل لازم يكون من نطاق الفارس." } };
-    if (password.length < 8 || password.length > 200) return { status: 400, body: { error: "كلمة المرور ٨ أحرف على الأقل." } };
+    if (password.length < 10 || password.length > 200) return { status: 400, body: { error: "كلمة المرور ١٠ أحرف على الأقل." } };
     const attemptKey = `open:${email}`;
+    const codeKey = `code:${email}`;
     const attempt = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [attemptKey]);
-    const lockedUntil = attempt[0]?.locked_until ? new Date(String(attempt[0].locked_until)) : null;
-    if (lockedUntil && lockedUntil.getTime() > Date.now() && Number(attempt[0]?.failures ?? 0) >= 8) {
-      return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
-    }
+    const codeAttempt = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [codeKey]);
+    if (stillLocked(attempt) || stillLocked(codeAttempt)) return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
     const rows = await database.query<Row>(
       "select id, name, email, title, hr, role, password_hash from employees where lower(email) = lower($1)",
       [email],
@@ -311,13 +335,17 @@ export function createApi(
     const stored = typeof employee?.password_hash === "string" ? employee.password_hash : "";
     if (employee && stored) {
       if (!(await verifyPassword(password, stored))) {
-        await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
+        await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt);
         return { status: 403, body: { error: "الإيميل أو كلمة المرور غير صحيحة." } };
       }
       await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
       return sessionFor(employee);
     }
-    if (!(await takeCode(email, code))) return { status: 403, body: { error: "أرسلي رمز التحقق الصحيح إلى إيميل الفارس." } };
+    if (!code) return { status: 403, body: { error: "أرسلي رمز التحقق الصحيح إلى إيميل الفارس." } };
+    if ((await takeCode(email, code)) !== "ok") {
+      await noteFailure({ sub: codeKey, email, name: "", emailVerified: true }, codeAttempt, 5);
+      return { status: 403, body: { error: "أرسلي رمز التحقق الصحيح إلى إيميل الفارس." } };
+    }
     const hash = await hashPassword(password);
     if (employee) {
       const updated = await database.query<Row>(
@@ -528,7 +556,11 @@ export function createApi(
         const say = polished ?? `من «${found.name}»: ${found.body}`;
         return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
       }
-      const result = turn(draft, message);
+      const result = turn(
+        draft,
+        message,
+        list.map((person) => ({ id: person.id, name: person.name, department: person.department })),
+      );
       const phrased = await phraseReply(`قل للموظف هذا الرد بالمعنى نفسه، باختصار:\n${result.say}`);
       return { status: 200, body: { ...result, say: phrased ?? result.say, engine: phrased ? "ollama" : "rules" } };
     }

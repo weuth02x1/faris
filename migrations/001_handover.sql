@@ -9,19 +9,6 @@ create table if not exists employees (
   hr boolean not null default false
 );
 
-insert into employees (id, name, email, employee_number, title, department, manager_id, hr)
-values ('khalid', 'خالد', 'khalid@alfarisgrp.com', '1008', 'مدير تطوير تقنية المعلومات', 'تطوير تقنية المعلومات', null, false)
-on conflict (id) do nothing;
-
-insert into employees (id, name, email, employee_number, title, department, manager_id, hr)
-values
-  ('shahad', 'شهد', 'shahad@alfarisgrp.com', '1042', 'أخصائية الذكاء الاصطناعي والتطوير', 'تطوير تقنية المعلومات', 'khalid', false),
-  ('noura', 'نورة', 'noura@alfarisgrp.com', '1104', 'مطورة نظم', 'تطوير تقنية المعلومات', 'khalid', false),
-  ('fahad', 'فهد', 'fahad@alfarisgrp.com', '1211', 'أخصائي استقطاب', 'استقطاب المواهب', 'khalid', false),
-  ('lama', 'لمى', 'lama@alfarisgrp.com', '1302', 'أخصائية موارد بشرية', 'الموارد البشرية', 'khalid', false),
-  ('hind', 'هند', 'hind@alfarisgrp.com', '1301', 'مسؤولة عمليات الموارد البشرية', 'الموارد البشرية', 'khalid', true)
-on conflict (id) do nothing;
-
 create table if not exists leave_requests (
   id text primary key,
   token text not null unique,

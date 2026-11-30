@@ -13,13 +13,6 @@ export type Person = {
   department: string;
 };
 
-/** Sample names for this side project only. They are not company accounts. */
-export const samplePeople: Person[] = [
-  { id: "noura", name: "نورة", department: "تطوير تقنية المعلومات" },
-  { id: "fahad", name: "فهد", department: "استقطاب المواهب" },
-  { id: "lama", name: "لمى", department: "الموارد البشرية" },
-];
-
 export type Field =
   | "intent"
   | "start"
@@ -120,10 +113,10 @@ function findIntent(text: string): Intent | null {
   return null;
 }
 
-function findPerson(text: string): string | null {
+function findPerson(text: string, people: Person[]): string | null {
   const folded = fold(text);
-  for (const person of samplePeople) {
-    if (folded.includes(fold(person.name))) return person.id;
+  for (const person of people) {
+    if (person.name && folded.includes(fold(person.name))) return person.id;
   }
   return null;
 }
@@ -134,12 +127,15 @@ function grabRange(text: string) {
   return { start: clean(match[1]), end: clean(match[2]) };
 }
 
-function grabTasks(text: string) {
+function grabTasks(text: string, people: Person[]) {
   const match = text.match(/(?:أسلم|اسلم|اسلّم|المهمة|المهام)\s+(.+)/);
   if (!match) return null;
-  const piece = match[1].split(/و?\s*باقي|الباقي/)[0];
-  const withoutPerson = piece.replace(/\s+ل(?:نورة|فهد|لمى)[\s،,.]*.*$/, "");
-  const value = clean(withoutPerson);
+  let piece = match[1].split(/و?\s*باقي|الباقي/)[0];
+  for (const person of people) {
+    const name = person.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    piece = piece.replace(new RegExp(`\\s+ل${name}[\\s،,.]*`, "g"), " ");
+  }
+  const value = clean(piece);
   return value.length >= 2 ? value : null;
 }
 
@@ -203,22 +199,22 @@ function question(draft: Draft, field: Field) {
   }
 }
 
-function summary(draft: Draft) {
-  const who = samplePeople.find((person) => person.id === draft.recipientId);
+function summary(draft: Draft, people: Person[]) {
+  const who = people.find((person) => person.id === draft.recipientId);
   const receiver = who ? personLabel(who) : "";
   return `مسودة ${intentLabel(draft.intent!)} جاهزة${receiver ? `، وتوصل إلى ${receiver}` : ""}. راجعها تحت. ما انرسل شيء، والربط بنظام التسليم يكون لاحقاً.`;
 }
 
-export function turn(draft: Draft, text: string): Turn {
+export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   const saying = text.trim();
   const next: Draft = { ...draft };
   if (!saying) {
     const field = missing(next);
     return {
       draft: next,
-      say: field ? question(next, field) : summary(next),
+      say: field ? question(next, field) : summary(next, people),
       ready: field === null,
-      choices: field === "recipientId" ? samplePeople : [],
+      choices: field === "recipientId" ? people : [],
     };
   }
 
@@ -230,16 +226,16 @@ export function turn(draft: Draft, text: string): Turn {
   if (range.start && !next.start) next.start = range.start;
   if (range.end && !next.end) next.end = range.end;
 
-  const tasks = grabTasks(saying);
+  const tasks = grabTasks(saying, people);
   if (tasks && !next.tasks) next.tasks = tasks;
   const leftover = grabLeftover(saying);
   if (leftover && !next.leftover) next.leftover = leftover;
   const because = saying.match(/(?:لأن|لان|بسبب)\s+(.+)/);
   if (because && !next.identityReason) next.identityReason = clean(because[1]);
 
-  const person = findPerson(saying);
+  const person = findPerson(saying, people);
   if (person && next.intent === "identity" && !next.identityFor) {
-    next.identityFor = samplePeople.find((item) => item.id === person)!.name;
+    next.identityFor = people.find((item) => item.id === person)!.name;
   } else if (person && !next.recipientId) {
     next.recipientId = person;
   }
@@ -271,11 +267,11 @@ export function turn(draft: Draft, text: string): Turn {
   const field = missing(next);
   return {
     draft: next,
-    say: field ? question(next, field) : summary(next),
+    say: field ? question(next, field) : summary(next, people),
     ready: field === null,
-    choices: field === "recipientId" ? samplePeople : [],
+    choices: field === "recipientId" ? people : [],
   };
 }
 
 export const opening =
-  "اكتب طلبك بكلامك. مثال: أبي إجازة من 1 يونيو إلى 15 يونيو، وأسلم متابعة الرواتب لنورة، وباقي تقرير الأسبوع.";
+  "اكتب طلبك بكلامك. مثال: أبي إجازة من 1 يونيو إلى 15 يونيو، وأسلم متابعة الرواتب، وباقي تقرير الأسبوع.";
