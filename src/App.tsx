@@ -166,9 +166,20 @@ function LoginScreen({
   hasPassword?: boolean;
   onSuccess?: (me: Me) => void;
 }) {
+  const domain = "alfarisgrp.com";
+  const [name, setName] = useState(() => (email.toLowerCase().endsWith(`@${domain}`) ? email.slice(0, -(domain.length + 1)) : ""));
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const companyEmail = `${name.trim().toLowerCase()}@${domain}`;
+
+  useEffect(() => {
+    document.title = "تسجيل الدخول | الفارس";
+  }, []);
+
+  useEffect(() => {
+    if (email.toLowerCase().endsWith(`@${domain}`)) setName(email.slice(0, -(domain.length + 1)));
+  }, [email]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -178,7 +189,7 @@ function LoginScreen({
       const response = await fetch("/api/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email: companyEmail, password }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
@@ -196,8 +207,8 @@ function LoginScreen({
       <main className="login-main">
         <form className="login-card" onSubmit={submit}>
           <Mark className="mark" />
-          <p className="login-brand">مجموعة الفارس</p>
-          <h1>دخول الموظفين</h1>
+          <h1>الفارس</h1>
+          <p className="login-brand">تسجيل الدخول</p>
           {mode === "loading" ? (
             <p className="example">نتحقق من الجلسة.</p>
           ) : (
@@ -211,7 +222,17 @@ function LoginScreen({
               </p>
               <label>
                 الإيميل
-                <input type="email" value={email} readOnly autoComplete="username" />
+                <span className="email-row">
+                  <input
+                    type="text"
+                    value={name}
+                    autoComplete="username"
+                    placeholder="الاسم"
+                    required
+                    onChange={(event) => setName(event.target.value.replace(/[@\s]/g, ""))}
+                  />
+                  <span>@{domain}</span>
+                </span>
               </label>
               <label>
                 كلمة المرور
@@ -225,7 +246,7 @@ function LoginScreen({
                 />
               </label>
               {error && <p className="warn">{error}</p>}
-              <button className="solid" type="submit" disabled={busy || !email || !registered}>
+              <button className="solid" type="submit" disabled={busy || !name.trim() || !registered}>
                 {busy ? "ندخل..." : hasPassword ? "دخول" : "حفظ كلمة المرور والدخول"}
               </button>
             </>

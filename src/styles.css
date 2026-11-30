@@ -512,6 +512,27 @@ a.item { display: block; text-decoration: none; color: inherit; }
   color: var(--ink);
   padding: 0 14px;
 }
+.email-row {
+  direction: ltr;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(3, 4, 15, 0.55);
+  padding-inline: 14px;
+}
+.email-row input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: right;
+}
+.email-row span { color: var(--beige); white-space: nowrap; }
 .login-card .solid { height: 48px; margin-top: 4px; }
 .acct .logout {
   margin-top: 8px;
