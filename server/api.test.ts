@@ -126,7 +126,7 @@ describe("handover api", () => {
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ employee: true, email: "admin@alfarisgrp.com" });
     expect(JSON.stringify(ok.body)).not.toContain("scrypt");
-    const sessionId = ok.sessionId ?? "";
+    const sessionId = "sessionId" in ok ? ok.sessionId : "";
     expect(await app.sessionActor(staff, sessionId)).toBeNull();
     expect((await app.sessionActor(admin, sessionId))?.email).toBe("admin@alfarisgrp.com");
     await app.logout(admin, sessionId);
@@ -150,7 +150,10 @@ describe("handover api", () => {
     expect(app.openAccount()).toMatchObject({ registered: true, employee: false, hasPassword: true });
     expect((await app.loginOpen({ email: "ghost@alfarisgrp.com", password: "admin-pass-1" })).status).toBe(403);
     const claimed = await app.loginOpen({ email: "staff@alfarisgrp.com", password: "staff-pass-1" });
+    const unknown = await app.loginOpen({ email: "ghost@alfarisgrp.com", password: "staff-pass-1" });
     expect(claimed.status).toBe(403);
+    expect(unknown.status).toBe(403);
+    expect(claimed.body).toEqual(unknown.body);
     expect(await app.account(staff)).toMatchObject({ hasPassword: false });
     const saved = await app.login(staff, { email: "staff@alfarisgrp.com", password: "staff-pass-1" });
     expect(saved.status).toBe(200);
@@ -168,11 +171,17 @@ describe("handover api", () => {
     await seed(database);
     const app = createApi(database, { nextCode: () => "482913", deliver: async () => "sent" });
     expect((await app.requestCode({ email: "person@example.net" })).status).toBe(400);
+    expect((await app.requestCode({ email: "name+1@alfarisgrp.com" })).status).toBe(400);
     expect((await app.requestCode({ email: "new.person@alfarisgrp.com" })).status).toBe(200);
     expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1", code: "000000" })).status).toBe(403);
     const created = await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1", code: "482913" });
     expect(created.status).toBe(200);
-    expect(created.body).toMatchObject({ employee: true, email: "new.person@alfarisgrp.com", role: "employee" });
+    expect(created.body).toMatchObject({ employee: true, email: "new.person@alfarisgrp.com", role: "employee", approved: false });
+    const newbie = { sub: "user:new", email: "new.person@alfarisgrp.com", name: "new", emailVerified: true as const };
+    expect((await app.dispatch("GET", "/api/directory", undefined, newbie)).status).toBe(403);
+    const createdRows = await database.query<{ id: string }>("select id from employees where lower(email) = lower($1)", ["new.person@alfarisgrp.com"]);
+    expect((await app.dispatch("POST", `/api/people/${createdRows[0]?.id}`, { approved: true }, owner)).status).toBe(200);
+    expect((await app.dispatch("GET", "/api/directory", undefined, newbie)).status).toBe(200);
     expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "other-pass-1", code: "482913" })).status).toBe(403);
     expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1" })).status).toBe(200);
     expect((await app.requestCode({ email: "new.person@alfarisgrp.com" })).status).toBe(200);
@@ -187,7 +196,7 @@ describe("handover api", () => {
     expect((await app.loginOpen({ email: "staff@alfarisgrp.com", password: "staff-pass-1" })).status).toBe(403);
     const first = await app.loginOpen({ email: "staff@alfarisgrp.com", password: "staff-pass-1", code: "482913" });
     expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ email: "staff@alfarisgrp.com", role: "employee" });
+    expect(first.body).toMatchObject({ email: "staff@alfarisgrp.com", role: "employee", approved: true });
   });
 
   it("refuses an assignee outside the company directory", async () => {
@@ -275,12 +284,17 @@ describe("handover api", () => {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       expect((await app.loginOpen({ email: staff.email, password: "wrong-pass-1" })).status).toBe(403);
     }
+    expect((await app.loginOpen({ email: staff.email, password: "wrong-pass-1" })).status).toBe(403);
     expect((await app.loginOpen({ email: staff.email, password: "wrong-pass-1" })).status).toBe(429);
-    await database.query("update login_attempts set locked_until = now() - interval '1 minute' where viewer_sub = $1", [`open:${staff.email}`]);
+    await database.query(
+      "update login_attempts set locked_until = now() - interval '1 minute', next_check_at = now() - interval '1 minute' where viewer_sub = $1",
+      [`open:${staff.email}`],
+    );
     expect((await app.loginOpen({ email: staff.email, password: "wrong-pass-1" })).status).toBe(403);
     const rows = await database.query<{ failures: number }>("select failures from login_attempts where viewer_sub = $1", [`open:${staff.email}`]);
     expect(Number(rows[0]?.failures)).toBe(9);
-    expect((await app.loginOpen({ email: staff.email, password: "staff-pass-1" })).status).toBe(429);
+    await database.query("update login_attempts set next_check_at = now() - interval '1 minute' where viewer_sub = $1", [`open:${staff.email}`]);
+    expect((await app.loginOpen({ email: staff.email, password: "staff-pass-1" })).status).toBe(200);
   });
 
   it("keeps Ollama on the machine and ignores a public address", () => {

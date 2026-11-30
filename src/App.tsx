@@ -37,7 +37,17 @@ type Recog = {
 
 const STORAGE_KEY = "faris-chats";
 
-type Me = { name: string; email: string; title: string; hr: boolean; employee: boolean; registered?: boolean; hasPassword?: boolean };
+type Me = {
+  name: string;
+  email: string;
+  title: string;
+  hr: boolean;
+  employee: boolean;
+  role?: string;
+  approved?: boolean;
+  registered?: boolean;
+  hasPassword?: boolean;
+};
 
 const intents: Intent[] = [
   "vacation",
@@ -145,6 +155,7 @@ export function App() {
 
   if (!ready) return <LoginScreen mode="loading" email="" />;
   if (!me) return <LoginScreen mode="form" email={accountEmail} registered={registered} hasPassword={hasPassword} onSuccess={setMe} />;
+  if (me.approved === false) return <WaitingScreen onLogout={() => setMe(null)} />;
   if (path.startsWith("/approve/")) return <ApprovePage token={decodeURIComponent(path.split("/")[2] ?? "")} />;
   if (path === "/hr") return <HrPage />;
   if (path === "/mail") return <MailPage />;
@@ -235,7 +246,7 @@ function LoginScreen({
               <p className="example">
                 {codeSent
                   ? "إذا الحساب جديد، اكتبي رمز التحقق مع كلمة المرور. إذا كلمة المرور محفوظة، ادخليها مباشرة."
-                  : "الإنشاء لإيميل الفارس فقط، بعد رمز تحقق يوصل على نفس الإيميل."}
+                  : "إذا ما عندك حساب، أرسلي رمز التحقق على إيميل الفارس ثم أنشئي الحساب. الحساب الجديد ينتظر موافقة المالك."}
               </p>
               <label>
                 الإيميل
@@ -294,6 +305,31 @@ function LoginScreen({
   );
 }
 
+function WaitingScreen({ onLogout }: { onLogout: () => void }) {
+  return (
+    <div className="shell login-shell">
+      <div className="glow" aria-hidden="true" />
+      <main className="login-main">
+        <section className="login-card">
+          <Mark className="mark" />
+          <h1>الفارس</h1>
+          <p className="login-brand">تم إنشاء الحساب</p>
+          <p className="example">الحساب ينتظر موافقة المالك. بعدها تقدرين تدخلين على دليل الموظفين والطلبات.</p>
+          <button
+            className="ghost"
+            type="button"
+            onClick={() => {
+              void fetch("/api/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).finally(onLogout);
+            }}
+          >
+            تسجيل الخروج
+          </button>
+        </section>
+      </main>
+    </div>
+  );
+}
+
 function usePath() {
   const [path, setPath] = useState(() => window.location.pathname);
   useEffect(() => {
@@ -322,6 +358,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [canInstall, setCanInstall] = useState(false);
   const [ollama, setOllama] = useState("");
   const [directory, setDirectory] = useState<Person[]>([]);
+  const [waitingPeople, setWaitingPeople] = useState<{ id: string; name: string }[]>([]);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [handedOff, setHandedOff] = useState(false);
@@ -358,6 +395,20 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
 
   useEffect(() => {
     setMicReady(speechCtor() !== null);
+    if (me.role === "owner") {
+      fetch("/api/people")
+        .then((response) => (response.ok ? response.json() : []))
+        .then((body) => {
+          if (!Array.isArray(body)) return;
+          setWaitingPeople(
+            body.filter(
+              (person: { approved?: boolean; id?: unknown; name?: unknown }) =>
+                person?.approved === false && typeof person.id === "string" && typeof person.name === "string",
+            ),
+          );
+        })
+        .catch(() => setWaitingPeople([]));
+    }
     fetch("/api/directory")
       .then((response) => (response.ok ? response.json() : []))
       .then((body) => {
@@ -640,6 +691,24 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
           <div className={account ? "acct open" : "acct"} onClick={(event) => event.stopPropagation()}>
             <b>{me?.name || "فارس"}</b>
             <span>{me.title}</span>
+            {waitingPeople.map((person) => (
+              <button
+                key={person.id}
+                className="logout"
+                type="button"
+                onClick={() => {
+                  void fetch(`/api/people/${person.id}`, {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ approved: true }),
+                  }).then((response) => {
+                    if (response.ok) setWaitingPeople((list) => list.filter((item) => item.id !== person.id));
+                  });
+                }}
+              >
+                اعتماد {person.name}
+              </button>
+            ))}
             <span
               className="logout"
               role="button"

@@ -10,6 +10,7 @@ export type Employee = {
   managerId: string | null;
   hr?: boolean;
   role?: Role;
+  approved?: boolean;
 };
 
 /** الدليل الفعلي في قاعدة البيانات، مو في الملفات المنشورة. */

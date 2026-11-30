@@ -77,7 +77,7 @@ export function handoverApi(): Plugin & {
       const pathname = url.split("?")[0];
       const sessionId = cookieValue(header(req.headers, "cookie"));
       if (req.method === "POST" && pathname === "/api/code") {
-        const result = await api.requestCode(body);
+        const result = await api.requestCode(body, remote);
         send(res, result.status, result.body, secure);
         return;
       }
@@ -112,7 +112,8 @@ export function handoverApi(): Plugin & {
       }
       if (req.method === "POST" && pathname === "/api/login") {
         const result = await api.login(viewer, body);
-        send(res, result.status, result.body, secure, result.sessionId ? sessionCookie(result.sessionId, secure) : undefined);
+        const signedIn = "sessionId" in result ? result.sessionId : "";
+        send(res, result.status, result.body, secure, signedIn ? sessionCookie(signedIn, secure) : undefined);
         return;
       }
       if (req.method === "POST" && pathname === "/api/logout") {

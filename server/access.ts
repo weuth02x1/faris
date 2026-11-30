@@ -1,7 +1,7 @@
 import { companyDomain, type Role } from "../src/directory";
 
 const domain = companyDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const emailPattern = new RegExp(`^[a-z0-9._+-]+@${domain}$`);
+const emailPattern = new RegExp(`^[a-z0-9._-]+@${domain}$`);
 
 export function roleOf(value: unknown): Role {
   return value === "owner" || value === "admin" ? value : "employee";
