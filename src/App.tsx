@@ -156,7 +156,6 @@ export function App() {
 function LoginScreen({
   mode,
   email,
-  registered,
   hasPassword,
   onSuccess,
 }: {
@@ -169,6 +168,8 @@ function LoginScreen({
   const domain = "alfarisgrp.com";
   const [name, setName] = useState(() => (email.toLowerCase().endsWith(`@${domain}`) ? email.slice(0, -(domain.length + 1)) : ""));
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const companyEmail = `${name.trim().toLowerCase()}@${domain}`;
@@ -181,6 +182,25 @@ function LoginScreen({
     if (email.toLowerCase().endsWith(`@${domain}`)) setName(email.slice(0, -(domain.length + 1)));
   }, [email]);
 
+  async function sendCode() {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/code", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: companyEmail }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "تعذر إرسال الرمز.");
+      setCodeSent(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر إرسال الرمز.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -189,7 +209,7 @@ function LoginScreen({
       const response = await fetch("/api/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: companyEmail, password }),
+        body: JSON.stringify({ email: companyEmail, password, ...(code.length === 6 ? { code } : {}) }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
@@ -214,11 +234,9 @@ function LoginScreen({
           ) : (
             <>
               <p className="example">
-                {registered
-                  ? hasPassword
-                    ? "ادخلي كلمة المرور الخاصة بحسابك."
-                    : "أول دخول: اختاري كلمة مرور من ٨ أحرف، وتنحفظ لحسابك فقط."
-                  : "هذا الحساب مو ضمن موظفي الشركة."}
+                {codeSent
+                  ? "إذا الحساب جديد، اكتبي رمز التحقق مع كلمة المرور. إذا كلمة المرور محفوظة، ادخليها مباشرة."
+                  : "الإنشاء لإيميل الفارس فقط، بعد رمز تحقق يوصل على نفس الإيميل."}
               </p>
               <label>
                 الإيميل
@@ -229,7 +247,11 @@ function LoginScreen({
                     autoComplete="username"
                     placeholder="الاسم"
                     required
-                    onChange={(event) => setName(event.target.value.replace(/[@\s]/g, ""))}
+                    onChange={(event) => {
+                      setName(event.target.value.replace(/[@\s]/g, ""));
+                      setCode("");
+                      setCodeSent(false);
+                    }}
                   />
                   <span>@{domain}</span>
                 </span>
@@ -245,9 +267,25 @@ function LoginScreen({
                   onChange={(event) => setPassword(event.target.value)}
                 />
               </label>
+              {codeSent && (
+                <label>
+                  رمز التحقق
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={code}
+                    maxLength={6}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  />
+                </label>
+              )}
               {error && <p className="warn">{error}</p>}
-              <button className="solid" type="submit" disabled={busy || !name.trim() || !registered}>
-                {busy ? "ندخل..." : hasPassword ? "دخول" : "حفظ كلمة المرور والدخول"}
+              <button className="ghost" type="button" disabled={busy || !name.trim()} onClick={() => void sendCode()}>
+                {busy ? "نرسل..." : "إرسال رمز التحقق"}
+              </button>
+              <button className="solid" type="submit" disabled={busy || !name.trim()}>
+                {busy ? "ندخل..." : code.length === 6 ? "إنشاء الحساب" : "دخول"}
               </button>
             </>
           )}

@@ -76,6 +76,11 @@ export function handoverApi(): Plugin & {
       const identity = await getIdentity(req);
       const pathname = url.split("?")[0];
       const sessionId = cookieValue(header(req.headers, "cookie"));
+      if (req.method === "POST" && pathname === "/api/code") {
+        const result = await api.requestCode(body);
+        send(res, result.status, result.body, secure);
+        return;
+      }
       const viewer: Actor | null =
         identity.verified && identity.kind === "person" && identity.emailVerified && identity.email && identity.sub
           ? { sub: identity.sub, email: identity.email, name: identity.name, emailVerified: true }
@@ -83,7 +88,8 @@ export function handoverApi(): Plugin & {
       if (!viewer) {
         if (req.method === "POST" && pathname === "/api/login") {
           const result = await api.loginOpen(body);
-          send(res, result.status, result.body, secure, result.sessionId ? sessionCookie(result.sessionId, secure) : undefined);
+          const sessionId = "sessionId" in result ? result.sessionId : "";
+          send(res, result.status, result.body, secure, sessionId ? sessionCookie(sessionId, secure) : undefined);
           return;
         }
         if (req.method === "POST" && pathname === "/api/logout") {

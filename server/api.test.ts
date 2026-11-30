@@ -143,10 +143,34 @@ describe("handover api", () => {
     expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "other-pass-1" })).status).toBe(403);
     const opened = await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" });
     expect(opened.status).toBe(200);
-    expect(await app.openSession(opened.sessionId ?? "")).toMatchObject({ email: "noura@alfarisgrp.com" });
+    expect(await app.openSession("sessionId" in opened ? opened.sessionId : "")).toMatchObject({ email: "noura@alfarisgrp.com" });
     const page = await handleWeb(new Request("http://127.0.0.1:4471/api/me", { headers: { host: "127.0.0.1:4471" } }));
     expect(page.status).toBe(200);
     expect(await page.json()).toMatchObject({ registered: true, employee: false });
+  });
+
+  it("creates an account only after a code is sent to a company email", async () => {
+    const database = await createTestDatabase();
+    const app = createApi(database, { nextCode: () => "482913", deliver: async () => "sent" });
+    expect((await app.requestCode({ email: "person@example.net" })).status).toBe(400);
+    expect((await app.requestCode({ email: "new.person@alfarisgrp.com" })).status).toBe(200);
+    expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1", code: "000000" })).status).toBe(403);
+    const created = await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1", code: "482913" });
+    expect(created.status).toBe(200);
+    expect(created.body).toMatchObject({ employee: true, email: "new.person@alfarisgrp.com", role: "employee" });
+    expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "other-pass-1", code: "482913" })).status).toBe(403);
+    expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1" })).status).toBe(200);
+    expect((await app.requestCode({ email: "new.person@alfarisgrp.com" })).status).toBe(200);
+    expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "other-pass-1", code: "482913" })).status).toBe(403);
+    expect((await app.loginOpen({ email: "new.person@alfarisgrp.com", password: "new-pass-1" })).status).toBe(200);
+    const blocked = createApi(database, { nextCode: () => "111111", deliver: async () => "stored" });
+    expect((await blocked.requestCode({ email: "later.person@alfarisgrp.com" })).status).toBe(503);
+    expect((await blocked.loginOpen({ email: "later.person@alfarisgrp.com", password: "later-pass-1", code: "111111" })).status).toBe(403);
+    expect((await app.requestCode({ email: "noura@alfarisgrp.com" })).status).toBe(200);
+    expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" })).status).toBe(403);
+    const first = await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1", code: "482913" });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ email: "noura@alfarisgrp.com", role: "employee" });
   });
 
   it("refuses an assignee outside the company directory", async () => {

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { turn, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
@@ -14,7 +14,7 @@ import {
 import { canManageFiles, canManagePeople, companyEmail, roleOf } from "./access";
 import { type Database, shared } from "./db";
 import { answerFromFiles, policyQuestion } from "./knowledge";
-import { deliverMail } from "./mailer";
+import { deliverMail, sendVerification } from "./mailer";
 import { companyReply, ollamaStatus, phraseReply } from "./ollama";
 import { hashPassword, verifyPassword } from "./passwords";
 
@@ -89,7 +89,12 @@ function clip(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-export function createApi(database: Database = shared()) {
+export function createApi(
+  database: Database = shared(),
+  options: { nextCode?: () => string; deliver?: (to: string, code: string) => Promise<string> } = {},
+) {
+  const nextCode = options.nextCode ?? (() => String(randomInt(0, 1_000_000)).padStart(6, "0"));
+  const deliver = options.deliver ?? sendVerification;
   async function people() {
     const rows = await database.query("select * from employees order by name");
     return rows.map(employeeFrom);
@@ -221,11 +226,77 @@ export function createApi(database: Database = shared()) {
     };
   }
 
+  async function requestCode(body?: unknown) {
+    const payload = body && typeof body === "object" ? (body as { email?: unknown }) : {};
+    const email = companyEmail(payload.email);
+    if (!email) return { status: 400, body: { error: "الإيميل لازم يكون من نطاق الفارس." } };
+    const recent = await database.query<Row>(
+      "select count(*)::int as count from email_codes where lower(email) = lower($1) and created_at > now() - interval '15 minutes'",
+      [email],
+    );
+    const hour = await database.query<Row>("select count(*)::int as count from email_codes where created_at > now() - interval '1 hour'");
+    if (Number(recent[0]?.count ?? 0) >= 3 || Number(hour[0]?.count ?? 0) >= 40) {
+      return { status: 429, body: { error: "حاولي بعد قليل." } };
+    }
+    const code = nextCode();
+    if (!/^\d{6}$/.test(code)) return { status: 500, body: { error: "تعذر إرسال الرمز." } };
+    const codeId = id();
+    await database.query("delete from email_codes where lower(email) = lower($1) or created_at < now() - interval '1 day'", [email]);
+    await database.query(
+      "insert into email_codes (id, email, code_hash, expires_at) values ($1,$2,$3, now() + interval '10 minutes')",
+      [codeId, email, await hashPassword(code)],
+    );
+    const delivery = await deliver(email, code);
+    if (delivery !== "sent") {
+      await database.query("delete from email_codes where id = $1", [codeId]);
+      return { status: 503, body: { error: "تعذر إرسال الرمز الآن." } };
+    }
+    return { status: 200, body: { ok: true } };
+  }
+
+  async function takeCode(email: string, code: string) {
+    if (!/^\d{6}$/.test(code)) return false;
+    const rows = await database.query<Row>(
+      `select id, code_hash from email_codes
+       where lower(email) = lower($1) and used_at is null and expires_at > now()
+       order by created_at desc limit 1`,
+      [email],
+    );
+    const row = rows[0];
+    if (!row || typeof row.code_hash !== "string" || !(await verifyPassword(code, row.code_hash))) return false;
+    const used = await database.query<Row>("update email_codes set used_at = now() where id = $1 and used_at is null returning id", [row.id]);
+    return used.length > 0;
+  }
+
+  function sessionFor(employee: Row) {
+    const sessionId = randomBytes(32).toString("base64url");
+    return database
+      .query("insert into sessions (id, employee_id, viewer_sub, expires_at) values ($1,$2,$3, now() + interval '12 hours')", [
+        sessionId,
+        employee.id,
+        `public:${employee.id}`,
+      ])
+      .then(() => ({
+        status: 200,
+        body: {
+          name: String(employee.name),
+          email: String(employee.email),
+          title: String(employee.title),
+          hr: employee.hr === true,
+          employee: true,
+          role: roleOf(employee.role),
+        },
+        sessionId,
+      }));
+  }
+
   async function loginOpen(body?: unknown) {
-    const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown }) : {};
+    const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown; code?: unknown }) : {};
     const email = companyEmail(payload.email) ?? "";
     const password = typeof payload.password === "string" ? payload.password : "";
-    if (!email) return { status: 403, body: { error: "هذا الحساب مو ضمن موظفي الشركة." } };
+    const code = typeof payload.code === "string" ? payload.code.trim() : "";
+    if (!email) return { status: 403, body: { error: "الإيميل لازم يكون من نطاق الفارس." } };
+    if (password.length < 8 || password.length > 200) return { status: 400, body: { error: "كلمة المرور ٨ أحرف على الأقل." } };
     const attemptKey = `open:${email}`;
     const attempt = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [attemptKey]);
     const lockedUntil = attempt[0]?.locked_until ? new Date(String(attempt[0].locked_until)) : null;
@@ -237,36 +308,43 @@ export function createApi(database: Database = shared()) {
       [email],
     );
     const employee = rows[0];
-    if (!employee || !sameEmail(String(employee.email), email)) {
-      await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
-      return { status: 403, body: { error: "هذا الحساب مو ضمن موظفي الشركة." } };
+    const stored = typeof employee?.password_hash === "string" ? employee.password_hash : "";
+    if (employee && stored) {
+      if (!(await verifyPassword(password, stored))) {
+        await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
+        return { status: 403, body: { error: "الإيميل أو كلمة المرور غير صحيحة." } };
+      }
+      await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
+      return sessionFor(employee);
     }
-    if (password.length < 8 || password.length > 200) {
-      return { status: 400, body: { error: "كلمة المرور ٨ أحرف على الأقل." } };
+    if (!(await takeCode(email, code))) return { status: 403, body: { error: "أرسلي رمز التحقق الصحيح إلى إيميل الفارس." } };
+    const hash = await hashPassword(password);
+    if (employee) {
+      const updated = await database.query<Row>(
+        "update employees set password_hash = $2 where id = $1 and password_hash is null returning id",
+        [employee.id, hash],
+      );
+      if (!updated[0]) return { status: 403, body: { error: "الحساب موجود. ادخلي بكلمة المرور." } };
+      return sessionFor({ ...employee, password_hash: hash });
     }
-    const stored = typeof employee.password_hash === "string" ? employee.password_hash : "";
-    if (!stored || !(await verifyPassword(password, stored))) {
-      if (stored) await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
-      return { status: 403, body: { error: stored ? "الإيميل أو كلمة المرور غير صحيحة." : "ما انحفظت كلمة مرور لهذا الحساب." } };
-    }
-    await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
-    const sessionId = randomBytes(32).toString("base64url");
-    await database.query(
-      "insert into sessions (id, employee_id, viewer_sub, expires_at) values ($1,$2,$3, now() + interval '12 hours')",
-      [sessionId, employee.id, `public:${employee.id}`],
-    );
-    return {
-      status: 200,
-      body: {
-        name: String(employee.name),
-        email: String(employee.email),
-        title: String(employee.title),
-        hr: employee.hr === true,
-        employee: true,
-        role: roleOf(employee.role),
-      },
-      sessionId,
+    const count = await database.query<Row>("select count(*)::int as count from employees");
+    if (Number(count[0]?.count ?? 0) >= 80) return { status: 429, body: { error: "وصل حد حسابات الشركة." } };
+    const name = email.split("@")[0].replace(/[._+-]+/g, " ").trim();
+    if (name.length < 2) return { status: 400, body: { error: "اكتبي اسم الإيميل." } };
+    const created: Row = {
+      id: id(),
+      name,
+      email,
+      title: "موظف",
+      hr: false,
+      role: "employee",
     };
+    await database.query(
+      `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, password_hash)
+       values ($1,$2,$3,$4,$5,$6,null,false,'employee',$7)`,
+      [created.id, name, email, String(2000 + randomInt(0, 7000)), "موظف", "الفارس", hash],
+    );
+    return sessionFor(created);
   }
 
   async function logout(actor: Actor, sessionId: string) {
@@ -635,5 +713,5 @@ export function createApi(database: Database = shared()) {
     return { status: 404, body: { error: "غير موجود." } };
   }
 
-  return { dispatch, login, loginOpen, logout, logoutOpen, sessionActor, openSession, account, openAccount };
+  return { dispatch, login, loginOpen, requestCode, logout, logoutOpen, sessionActor, openSession, account, openAccount };
 }

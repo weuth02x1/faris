@@ -1,5 +1,18 @@
 import { companyEmail, type Mail } from "../src/handover";
 
+export async function sendVerification(to: string, code: string) {
+  return deliverMail({
+    id: "verify",
+    requestId: "verify",
+    to,
+    toName: to,
+    subject: "رمز التحقق لفارس",
+    body: `رمز التحقق: ${code}\nينتهي خلال ١٠ دقائق. إذا ما طلبتي الرمز، تجاهلي الرسالة.`,
+    href: null,
+    createdAt: new Date().toISOString(),
+  });
+}
+
 export async function deliverMail(mail: Mail) {
   const key = process.env.RESEND_API_KEY?.trim() ?? "";
   const from = process.env.RESEND_FROM?.trim() ?? "";
