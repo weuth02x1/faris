@@ -131,17 +131,19 @@ describe("handover api", () => {
     expect(await app.sessionActor(outside, "missing")).toBeNull();
   });
 
-  it("lets a company email set a password when the page has no signed-in viewer", async () => {
+  it("does not let a visitor invent the first password", async () => {
     const app = await api();
-    expect(app.openAccount()).toMatchObject({ registered: true, employee: false });
-    const missing = await app.loginOpen({ email: "ghost@alfarisgrp.com", password: "shahad-pass-1" });
-    expect(missing.status).toBe(403);
-    const first = await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" });
-    expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ employee: true, name: "نورة" });
-    expect(await app.openSession(first.sessionId ?? "")).toMatchObject({ email: "noura@alfarisgrp.com" });
-    expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "wrong-pass-1" })).status).toBe(403);
-    expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" })).status).toBe(200);
+    expect(app.openAccount()).toMatchObject({ registered: true, employee: false, hasPassword: true });
+    expect((await app.loginOpen({ email: "ghost@alfarisgrp.com", password: "shahad-pass-1" })).status).toBe(403);
+    const claimed = await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" });
+    expect(claimed.status).toBe(403);
+    expect(await app.account(noura)).toMatchObject({ hasPassword: false });
+    const saved = await app.login(noura, { email: "noura@alfarisgrp.com", password: "noura-pass-1" });
+    expect(saved.status).toBe(200);
+    expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "other-pass-1" })).status).toBe(403);
+    const opened = await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" });
+    expect(opened.status).toBe(200);
+    expect(await app.openSession(opened.sessionId ?? "")).toMatchObject({ email: "noura@alfarisgrp.com" });
     const page = await handleWeb(new Request("http://127.0.0.1:4471/api/me", { headers: { host: "127.0.0.1:4471" } }));
     expect(page.status).toBe(200);
     expect(await page.json()).toMatchObject({ registered: true, employee: false });

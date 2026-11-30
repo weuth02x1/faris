@@ -217,7 +217,7 @@ export function createApi(database: Database = shared()) {
       hr: false,
       employee: false,
       registered: true,
-      hasPassword: false,
+      hasPassword: true,
     };
   }
 
@@ -245,11 +245,9 @@ export function createApi(database: Database = shared()) {
       return { status: 400, body: { error: "كلمة المرور ٨ أحرف على الأقل." } };
     }
     const stored = typeof employee.password_hash === "string" ? employee.password_hash : "";
-    if (!stored) {
-      await database.query("update employees set password_hash = $2 where id = $1 and password_hash is null", [employee.id, await hashPassword(password)]);
-    } else if (!(await verifyPassword(password, stored))) {
-      await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
-      return { status: 403, body: { error: "الإيميل أو كلمة المرور غير صحيحة." } };
+    if (!stored || !(await verifyPassword(password, stored))) {
+      if (stored) await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
+      return { status: 403, body: { error: stored ? "الإيميل أو كلمة المرور غير صحيحة." : "ما انحفظت كلمة مرور لهذا الحساب." } };
     }
     await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
     const sessionId = randomBytes(32).toString("base64url");
