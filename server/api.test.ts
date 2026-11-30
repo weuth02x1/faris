@@ -99,16 +99,23 @@ describe("handover api", () => {
 
   it("signs in only the verified company account and ends the session on logout", async () => {
     const app = await api();
-    const other = await app.login(shahad, { email: "noura@alfarisgrp.com" });
+    const other = await app.login(shahad, { email: "noura@alfarisgrp.com", password: "shahad-pass-1" });
     expect(other.status).toBe(403);
-    const ok = await app.login(shahad, { email: "shahad@alfarisgrp.com" });
+    expect(await app.account(shahad)).toMatchObject({ registered: true, hasPassword: false });
+    const short = await app.login(shahad, { email: "shahad@alfarisgrp.com", password: "short" });
+    expect(short.status).toBe(400);
+    const ok = await app.login(shahad, { email: "shahad@alfarisgrp.com", password: "shahad-pass-1" });
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ employee: true, email: "shahad@alfarisgrp.com" });
+    expect(JSON.stringify(ok.body)).not.toContain("scrypt");
     const sessionId = ok.sessionId ?? "";
     expect(await app.sessionActor(noura, sessionId)).toBeNull();
     expect((await app.sessionActor(shahad, sessionId))?.email).toBe("shahad@alfarisgrp.com");
     await app.logout(shahad, sessionId);
     expect(await app.sessionActor(shahad, sessionId)).toBeNull();
+    expect((await app.login(shahad, { email: "shahad@alfarisgrp.com", password: "other-pass-1" })).status).toBe(403);
+    expect((await app.login(shahad, { email: "shahad@alfarisgrp.com", password: "shahad-pass-1" })).status).toBe(200);
+    expect(await app.account(shahad)).toMatchObject({ hasPassword: true });
   });
 
   it("refuses an assignee outside the company directory", async () => {

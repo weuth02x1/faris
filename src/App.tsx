@@ -38,7 +38,7 @@ type Recog = {
 
 const STORAGE_KEY = "faris-chats";
 
-type Me = { name: string; email: string; title: string; hr: boolean; employee: boolean };
+type Me = { name: string; email: string; title: string; hr: boolean; employee: boolean; registered?: boolean; hasPassword?: boolean };
 
 const intents: Intent[] = [
   "vacation",
@@ -122,6 +122,8 @@ function speechCtor(): (new () => Recog) | null {
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [accountEmail, setAccountEmail] = useState("");
+  const [hasPassword, setHasPassword] = useState(false);
+  const [registered, setRegistered] = useState(false);
   const [ready, setReady] = useState(false);
   const path = usePath();
 
@@ -134,6 +136,8 @@ export function App() {
         }
         const body = (await response.json()) as Me;
         setAccountEmail(body.email ?? "");
+        setHasPassword(Boolean(body.hasPassword));
+        setRegistered(Boolean(body.registered));
         setMe(body.employee ? body : null);
       })
       .catch(() => setMe(null))
@@ -141,7 +145,7 @@ export function App() {
   }, []);
 
   if (!ready) return <LoginScreen mode="loading" email="" />;
-  if (!me) return <LoginScreen mode="form" email={accountEmail} onSuccess={setMe} />;
+  if (!me) return <LoginScreen mode="form" email={accountEmail} registered={registered} hasPassword={hasPassword} onSuccess={setMe} />;
   if (path.startsWith("/approve/")) return <ApprovePage token={decodeURIComponent(path.split("/")[2] ?? "")} />;
   if (path === "/hr") return <HrPage />;
   if (path === "/mail") return <MailPage />;
@@ -149,7 +153,20 @@ export function App() {
   return <ChatApp me={me} onLogout={() => setMe(null)} />;
 }
 
-function LoginScreen({ mode, email, onSuccess }: { mode: "loading" | "form"; email: string; onSuccess?: (me: Me) => void }) {
+function LoginScreen({
+  mode,
+  email,
+  registered,
+  hasPassword,
+  onSuccess,
+}: {
+  mode: "loading" | "form";
+  email: string;
+  registered?: boolean;
+  hasPassword?: boolean;
+  onSuccess?: (me: Me) => void;
+}) {
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -161,7 +178,7 @@ function LoginScreen({ mode, email, onSuccess }: { mode: "loading" | "form"; ema
       const response = await fetch("/api/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, password }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
@@ -181,15 +198,35 @@ function LoginScreen({ mode, email, onSuccess }: { mode: "loading" | "form"; ema
           <Mark className="mark" />
           <p className="login-brand">مجموعة الفارس</p>
           <h1>دخول الموظفين</h1>
-          <p className="example">الموظفون والطلبات والرسائل تنحفظ في قاعدة التسليم. الدخول يكون بإيميل حسابك إذا كان من موظفي الشركة.</p>
           {mode === "loading" ? (
             <p className="example">نتحقق من الجلسة.</p>
           ) : (
             <>
-              <p className="login-mail">{email || "ما فيه حساب موثّق."}</p>
+              <p className="example">
+                {registered
+                  ? hasPassword
+                    ? "ادخلي كلمة المرور الخاصة بحسابك."
+                    : "أول دخول: اختاري كلمة مرور من ٨ أحرف، وتنحفظ لحسابك فقط."
+                  : "هذا الحساب مو ضمن موظفي الشركة."}
+              </p>
+              <label>
+                الإيميل
+                <input type="email" value={email} readOnly autoComplete="username" />
+              </label>
+              <label>
+                كلمة المرور
+                <input
+                  type="password"
+                  value={password}
+                  autoComplete={hasPassword ? "current-password" : "new-password"}
+                  minLength={8}
+                  required
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
               {error && <p className="warn">{error}</p>}
-              <button className="solid" type="submit" disabled={busy || !email}>
-                {busy ? "ندخل..." : "دخول"}
+              <button className="solid" type="submit" disabled={busy || !email || !registered}>
+                {busy ? "ندخل..." : hasPassword ? "دخول" : "حفظ كلمة المرور والدخول"}
               </button>
             </>
           )}

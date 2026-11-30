@@ -95,7 +95,7 @@ export function handoverApi(): Plugin {
       const staff = await api.sessionActor(viewer, sessionId);
       if (!staff) {
         if (req.method === "GET" && pathname === "/api/me") {
-          send(res, 200, { name: identity.name, email: identity.email, title: "", hr: false, employee: false });
+          send(res, 200, await api.account(viewer));
           return;
         }
         send(res, 401, { error: "سجل الدخول." });
