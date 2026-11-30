@@ -45,7 +45,25 @@ export function jsonContentType(headers: IncomingHttpHeaders) {
 
 export function blockedPath(url: string) {
   const path = url.split("?")[0];
-  return path === "/data/handover.json" || path.startsWith("/data/") || path.endsWith("/handover.json");
+  return (
+    path === "/data/handover.json" ||
+    path.startsWith("/data/") ||
+    path.endsWith("/handover.json") ||
+    path === "/ollama" ||
+    path.startsWith("/ollama/") ||
+    path.startsWith("/api/ollama/") ||
+    path === "/api/tags"
+  );
+}
+
+export function securityHeaders(secure: boolean) {
+  const headers: Record<string, string> = {
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "same-origin",
+    "x-frame-options": "DENY",
+  };
+  if (secure) headers["strict-transport-security"] = "max-age=31536000";
+  return headers;
 }
 
 export function readBody(req: import("node:http").IncomingMessage) {

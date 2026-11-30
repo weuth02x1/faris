@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { emptyDraft } from "../src/dialogue";
 import { createApi, type Actor } from "./api";
 import { createTestDatabase } from "./db";
+import { groundedPhrase, ollamaBase } from "./ollama";
 
 async function api() {
   return createApi(await createTestDatabase());
 }
 
 const shahad: Actor = { sub: "user:shahad", email: "shahad@alfarisgrp.com", name: "شهد", emailVerified: true };
+const khalid: Actor = { sub: "user:khalid", email: "khalid@alfarisgrp.com", name: "خالد", emailVerified: true };
 const noura: Actor = { sub: "user:noura", email: "noura@alfarisgrp.com", name: "نورة", emailVerified: true };
 const hind: Actor = { sub: "user:hind", email: "hind@alfarisgrp.com", name: "هند", emailVerified: true };
 const stranger: Actor = { sub: "user:stranger", email: "stranger@example.com", name: "غريب", emailVerified: true };
@@ -131,5 +134,69 @@ describe("handover api", () => {
     const me = (await dispatch("GET", "/api/me", undefined, shahad)).body as { employee: boolean };
     expect(me.employee).toBe(true);
     expect((await dispatch("GET", "/api/me", undefined, stranger)).body).toMatchObject({ employee: false });
+  });
+
+  it("answers company questions from the files and keeps a leave request on the same chat", async () => {
+    const { dispatch } = await api();
+    const hours = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش ساعات الدوام؟" }, shahad);
+    expect(hours.status).toBe(200);
+    const answer = hours.body as { say: string; draft: { intent: string | null }; ready: boolean };
+    expect(answer.say).toContain("الخميس");
+    expect(answer.draft.intent).toBeNull();
+    expect(answer.ready).toBe(false);
+
+    const unknown = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش لون المبنى؟" }, shahad);
+    expect((unknown.body as { say: string }).say).toContain("ما لقيت");
+
+    const leave = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "أبي إجازة" }, shahad);
+    expect((leave.body as { draft: { intent: string } }).draft.intent).toBe("vacation");
+    expect((await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش ساعات الدوام؟" }, stranger)).status).toBe(403);
+  });
+
+  it("lets the owner approve company emails and the admin keep the files", async () => {
+    const { dispatch } = await api();
+    expect((await dispatch("GET", "/api/me", undefined, khalid)).body).toMatchObject({ role: "owner" });
+    expect((await dispatch("GET", "/api/me", undefined, shahad)).body).toMatchObject({ role: "admin" });
+    expect((await dispatch("GET", "/api/me", undefined, noura)).body).toMatchObject({ role: "employee" });
+    expect((await dispatch("GET", "/api/people", undefined, shahad)).status).toBe(403);
+    expect((await dispatch("GET", "/api/people", undefined, noura)).status).toBe(403);
+
+    const outside = await dispatch("POST", "/api/people", { name: "سارة", email: "sara@gmail.com", title: "محاسبة", department: "المالية", employeeNumber: "1401" }, khalid);
+    expect(outside.status).toBe(400);
+    const added = await dispatch(
+      "POST",
+      "/api/people",
+      { name: "سارة", email: "sara@alfarisgrp.com", title: "محاسبة", department: "المالية", employeeNumber: "1401", role: "employee" },
+      khalid,
+    );
+    expect(added.status).toBe(201);
+    const people = (await dispatch("GET", "/api/people", undefined, khalid)).body as unknown as { email: string }[];
+    expect(people.some((person) => person.email === "sara@alfarisgrp.com")).toBe(true);
+    expect(JSON.stringify(people)).not.toContain("password");
+    expect((await dispatch("POST", "/api/people", { name: "سارة", email: "sara@alfarisgrp.com", title: "محاسبة", department: "المالية", employeeNumber: "1401" }, noura)).status).toBe(403);
+
+    expect((await dispatch("POST", "/api/files", { name: "بدل السكن", body: "بدل السكن يصرف مع الراتب الشهري حسب درجة الموظف." }, noura)).status).toBe(403);
+    const file = await dispatch("POST", "/api/files", { name: "بدل السكن", body: "بدل السكن يصرف مع الراتب الشهري حسب درجة الموظف." }, shahad);
+    expect(file.status).toBe(201);
+    const asked = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش بدل السكن؟" }, noura);
+    expect((asked.body as { say: string }).say).toContain("الراتب الشهري");
+    const fileId = (file.body as { id: string }).id;
+    expect((await dispatch("POST", `/api/files/${fileId}`, {}, noura)).status).toBe(403);
+    expect((await dispatch("POST", `/api/files/${fileId}`, {}, shahad)).status).toBe(200);
+    const gone = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش بدل السكن؟" }, noura);
+    expect((gone.body as { say: string }).say).toContain("ما لقيت");
+  });
+
+  it("keeps Ollama on the machine and ignores a public address", () => {
+    const previous = process.env.OLLAMA_HOST;
+    process.env.OLLAMA_HOST = "http://203.0.113.10:11434";
+    expect(ollamaBase()).toBeNull();
+    process.env.OLLAMA_HOST = "http://127.0.0.1:11434";
+    expect(ollamaBase()).toBe("http://127.0.0.1:11434");
+    process.env.OLLAMA_HOST = previous;
+    const excerpt = "الدوام من الأحد إلى الخميس.";
+    expect(groundedPhrase("الدوام من الأحد إلى الخميس حسب الملف.", excerpt)).toContain("الأحد");
+    expect(groundedPhrase("تواصل مع thief@evil.example للمزيد.", excerpt)).toBeNull();
+    expect(groundedPhrase("ما أعرف شيء عن هذا الموضوع إطلاقًا.", excerpt)).toBeNull();
   });
 });

@@ -1,54 +1,108 @@
 import { knownEmails } from "../src/handover";
 
-const host = () => process.env.OLLAMA_HOST || "http://127.0.0.1:11434";
 const model = () => process.env.OLLAMA_MODEL || "qwen3:8b";
 
-export function acceptPhrase(text: string) {
+export function ollamaBase() {
+  const raw = process.env.OLLAMA_HOST?.trim() || "http://127.0.0.1:11434";
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" || url.username || url.password) return null;
+  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost" && url.hostname !== "::1") return null;
+  return url.origin;
+}
+
+function allowedEmails(extra = "") {
+  const allowed = new Set(knownEmails());
+  for (const email of extra.match(/[\w.+-]+@[\w.-]+/g) ?? []) allowed.add(email.toLowerCase());
+  return allowed;
+}
+
+export function acceptPhrase(text: string, allowedText = "") {
   const clean = text.trim();
   if (!clean || clean.length > 500) return null;
   const found = clean.match(/[\w.+-]+@[\w.-]+/g) ?? [];
-  const allowed = new Set(knownEmails());
+  const allowed = allowedEmails(allowedText);
   if (found.some((email) => !allowed.has(email.toLowerCase()))) return null;
   return clean;
 }
 
+export function groundedPhrase(text: string, excerpt: string) {
+  const clean = text.trim();
+  if (!clean || clean.length > 800) return null;
+  const found = clean.match(/[\w.+-]+@[\w.-]+/g) ?? [];
+  const allowed = allowedEmails(excerpt);
+  if (found.some((email) => !allowed.has(email.toLowerCase()))) return null;
+  const have = new Set(
+    excerpt
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .split(/\s+/)
+      .filter((word) => word.length >= 3),
+  );
+  const shared = clean
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/)
+    .filter((word) => have.has(word));
+  if (shared.length < 2) return null;
+  return clean;
+}
+
 export async function ollamaStatus() {
+  const base = ollamaBase();
+  if (!base) return { connected: false, model: model() };
   try {
-    const response = await fetch(`${host()}/api/tags`, { signal: AbortSignal.timeout(800) });
+    const response = await fetch(`${base}/api/tags`, { redirect: "error", signal: AbortSignal.timeout(800) });
     if (!response.ok) return { connected: false, model: model() };
-    const data = (await response.json()) as { models?: { name: string }[] };
-    const names = (data.models ?? []).map((item) => item.name);
-    return { connected: true, model: model(), models: names };
+    return { connected: true, model: model() };
   } catch {
     return { connected: false, model: model() };
   }
 }
 
-export async function phraseReply(instruction: string) {
-  if (process.env.VITEST) return null;
+async function chat(system: string, user: string, timeout: number) {
+  const base = ollamaBase();
+  if (!base || process.env.VITEST) return null;
   try {
-    const response = await fetch(`${host()}/api/chat`, {
+    const response = await fetch(`${base}/api/chat`, {
       method: "POST",
-      signal: AbortSignal.timeout(20000),
+      redirect: "error",
+      signal: AbortSignal.timeout(timeout),
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         model: model(),
         stream: false,
         think: false,
         messages: [
-          {
-            role: "system",
-            content:
-              "أنت فارس، مساعد شركة الفارس. اكتب ردًا قصيرًا بالعربي. استخدم البيانات المعطاة فقط. لا تخترع اسمًا ولا إيميلًا.",
-          },
-          { role: "user", content: instruction },
+          { role: "system", content: system },
+          { role: "user", content: user },
         ],
       }),
     });
     if (!response.ok) return null;
     const data = (await response.json()) as { message?: { content?: string } };
-    return acceptPhrase(data.message?.content ?? "");
+    return data.message?.content ?? "";
   } catch {
     return null;
   }
+}
+
+export async function phraseReply(instruction: string) {
+  const content = await chat(
+    "أنت فارس، مساعد شركة الفارس. اكتب ردًا قصيرًا بالعربي. استخدم البيانات المعطاة فقط. لا تخترع اسمًا ولا إيميلًا.",
+    instruction,
+    20000,
+  );
+  return content == null ? null : acceptPhrase(content);
+}
+
+export async function companyReply(question: string, excerpt: string) {
+  const content = await chat(
+    "أجب بالعربي من النص المعطى فقط. إذا الجواب مو في النص قل: ما لقيت هذا في ملفات الشركة. لا تضف إيميلًا ولا اسمًا من عندك.",
+    `النص:\n${excerpt}\n\nالسؤال:\n${question}`,
+    20000,
+  );
+  return content == null ? null : groundedPhrase(content, excerpt);
 }

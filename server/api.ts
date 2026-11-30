@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { turn, type Draft } from "../src/dialogue";
-import type { Employee } from "../src/directory";
+import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
   checkLeave,
@@ -11,12 +11,16 @@ import {
   type LeaveRequest,
   type Mail,
 } from "../src/handover";
+import { canManageFiles, canManagePeople, companyEmail, roleOf } from "./access";
 import { type Database, shared } from "./db";
+import { answerFromFiles, policyQuestion } from "./knowledge";
 import { deliverMail } from "./mailer";
-import { ollamaStatus, phraseReply } from "./ollama";
+import { companyReply, ollamaStatus, phraseReply } from "./ollama";
 import { hashPassword, verifyPassword } from "./passwords";
 
 const REQUEST_LIMIT = 40;
+const FILE_LIMIT = 40;
+const FILE_CHARS = 4000;
 
 export type Actor = { sub: string; email: string; name: string; emailVerified: boolean };
 
@@ -41,6 +45,7 @@ function employeeFrom(row: Row): Employee {
     department: String(row.department),
     managerId: row.manager_id ? String(row.manager_id) : null,
     hr: row.hr === true,
+    role: roleOf(row.role),
   };
 }
 
@@ -159,7 +164,7 @@ export function createApi(database: Database = shared()) {
     const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
     const password = typeof payload.password === "string" ? payload.password : "";
     const rows = await database.query<Row>(
-      "select id, name, email, title, hr, password_hash from employees where lower(email) = lower($1)",
+      "select id, name, email, title, hr, role, password_hash from employees where lower(email) = lower($1)",
       [actor.email],
     );
     const employee = rows[0];
@@ -191,6 +196,7 @@ export function createApi(database: Database = shared()) {
         title: String(employee.title),
         hr: employee.hr === true,
         employee: true,
+        role: roleOf(employee.role),
       },
       sessionId,
     };
@@ -236,6 +242,7 @@ export function createApi(database: Database = shared()) {
           title: employee?.title ?? "",
           hr: Boolean(employee?.hr),
           employee: Boolean(employee),
+          role: employee ? roleOf(employee.role) : "employee",
         },
       };
     }
@@ -263,10 +270,101 @@ export function createApi(database: Database = shared()) {
       return { status: 200, body: rows.map(mailFrom) };
     }
 
+    if (method === "GET" && parsed.pathname === "/api/people") {
+      if (!employee || !canManagePeople(roleOf(employee.role))) return { status: 403, body: { error: "إدارة المعتمدين للمالك." } };
+      return {
+        status: 200,
+        body: list.map((person) => ({
+          id: person.id,
+          name: person.name,
+          email: person.email,
+          title: person.title,
+          department: person.department,
+          role: roleOf(person.role),
+        })),
+      };
+    }
+
+    if (method === "POST" && parsed.pathname === "/api/people") {
+      if (!employee || !canManagePeople(roleOf(employee.role))) return { status: 403, body: { error: "إدارة المعتمدين للمالك." } };
+      const email = companyEmail(payload.email);
+      const name = clip(payload.name, 80);
+      const title = clip(payload.title, 80);
+      const department = clip(payload.department, 80);
+      const employeeNumber = clip(payload.employeeNumber, 20);
+      const role = payload.role === "admin" ? "admin" : payload.role === "employee" || payload.role == null ? "employee" : null;
+      if (!email || name.length < 2 || title.length < 2 || department.length < 2 || employeeNumber.length < 2 || !role) {
+        return { status: 400, body: { error: "أضف شخصًا بإيميل على نطاق الشركة، واسم ومسمى وقسم." } };
+      }
+      const managerId = typeof payload.managerId === "string" && list.some((person) => person.id === payload.managerId) ? payload.managerId : null;
+      const existing = await database.query<Row>("select id from employees where lower(email) = lower($1)", [email]);
+      if (existing.length > 0) return { status: 409, body: { error: "هذا الإيميل مضاف من قبل." } };
+      const personId = id();
+      await database.query(
+        `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role)
+         values ($1,$2,$3,$4,$5,$6,$7,false,$8)`,
+        [personId, name, email, employeeNumber, title, department, managerId, role],
+      );
+      return { status: 201, body: { id: personId, name, email, title, department, role } };
+    }
+
+    if (method === "POST" && parts[0] === "api" && parts[1] === "people" && parts[2] && parts.length === 3) {
+      if (!employee || !canManagePeople(roleOf(employee.role))) return { status: 403, body: { error: "إدارة المعتمدين للمالك." } };
+      if (!/^[a-z0-9_-]{1,40}$/.test(parts[2])) return { status: 404, body: { error: "الشخص غير موجود." } };
+      const role: Role | null = payload.role === "owner" || payload.role === "admin" || payload.role === "employee" ? payload.role : null;
+      if (!role) return { status: 400, body: { error: "الصلاحية: مالك أو مشرف أو موظف." } };
+      const target = list.find((person) => person.id === parts[2]);
+      if (!target) return { status: 404, body: { error: "الشخص غير موجود." } };
+      if (roleOf(target.role) === "owner" && role !== "owner") {
+        const owners = list.filter((person) => roleOf(person.role) === "owner");
+        if (owners.length < 2) return { status: 409, body: { error: "لازم يبقى مالك واحد على الأقل." } };
+      }
+      await database.query("update employees set role = $2 where id = $1", [target.id, role]);
+      return { status: 200, body: { id: target.id, role } };
+    }
+
+    if (method === "GET" && parsed.pathname === "/api/files") {
+      if (!employee) return companyOnly;
+      const rows = await database.query<Row>("select id, name from company_files order by created_at limit 40");
+      return { status: 200, body: rows.map((row) => ({ id: String(row.id), name: String(row.name) })) };
+    }
+
+    if (method === "POST" && parsed.pathname === "/api/files") {
+      if (!employee || !canManageFiles(roleOf(employee.role))) return { status: 403, body: { error: "إضافة ملفات الشركة للمشرف أو المالك." } };
+      const name = clip(payload.name, 120);
+      const bodyText = clip(payload.body, FILE_CHARS);
+      if (name.length < 2 || bodyText.length < 12) return { status: 400, body: { error: "اكتب اسم الملف ونصه." } };
+      const count = await database.query<Row>("select count(*)::int as count from company_files");
+      if (Number(count[0]?.count ?? 0) >= FILE_LIMIT) return { status: 429, body: { error: "وصل حد ملفات الشركة." } };
+      const fileId = id();
+      await database.query("insert into company_files (id, name, body, uploaded_by) values ($1,$2,$3,$4)", [fileId, name, bodyText, employee.id]);
+      return { status: 201, body: { id: fileId, name } };
+    }
+
+    if (method === "POST" && parts[0] === "api" && parts[1] === "files" && parts[2] && parts.length === 3) {
+      if (!employee || !canManageFiles(roleOf(employee.role))) return { status: 403, body: { error: "حذف ملفات الشركة للمشرف أو المالك." } };
+      if (!/^[a-z0-9_-]{1,40}$/.test(parts[2])) return { status: 404, body: { error: "الملف غير موجود." } };
+      const rows = await database.query<Row>("delete from company_files where id = $1 returning id", [parts[2]]);
+      if (!rows[0]) return { status: 404, body: { error: "الملف غير موجود." } };
+      return { status: 200, body: { id: parts[2], deleted: true } };
+    }
+
     if (method === "POST" && parsed.pathname === "/api/chat") {
       if (!employee) return companyOnly;
       const draft = payload.draft as Draft;
       const message = clip(payload.text, 2000);
+      const started = Boolean(
+        draft?.intent || draft?.start || draft?.end || draft?.tasks || draft?.leftover || draft?.recipientId || draft?.identityFor || draft?.identityReason,
+      );
+      if (!started && policyQuestion(message)) {
+        const rows = await database.query<Row>("select name, body from company_files order by created_at limit 40");
+        const files = rows.map((row) => ({ name: String(row.name), body: String(row.body) }));
+        const found = answerFromFiles(message, files);
+        if (!found) return { status: 200, body: { draft, say: "ما لقيت هذا في ملفات الشركة.", ready: false, choices: [], engine: "files" } };
+        const polished = await companyReply(message, found.body);
+        const say = polished ?? `من «${found.name}»: ${found.body}`;
+        return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
+      }
       const result = turn(draft, message);
       const phrased = await phraseReply(`قل للموظف هذا الرد بالمعنى نفسه، باختصار:\n${result.say}`);
       return { status: 200, body: { ...result, say: phrased ?? result.say, engine: phrased ? "ollama" : "rules" } };

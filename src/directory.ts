@@ -1,3 +1,5 @@
+export type Role = "owner" | "admin" | "employee";
+
 export type Employee = {
   id: string;
   name: string;
@@ -7,6 +9,7 @@ export type Employee = {
   department: string;
   managerId: string | null;
   hr?: boolean;
+  role?: Role;
 };
 
 /** دليل تجريبي داخل المشروع. الإيميلات على نطاق الفارس، وليست حسابات حقيقية. */

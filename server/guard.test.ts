@@ -1,6 +1,6 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { describe, expect, it } from "vitest";
-import { blockedPath, fetchSiteAllowed, jsonContentType, originAllowed } from "./guard";
+import { blockedPath, fetchSiteAllowed, jsonContentType, originAllowed, securityHeaders } from "./guard";
 
 function headers(values: Record<string, string>): IncomingHttpHeaders {
   return values;
@@ -32,9 +32,19 @@ describe("request guards", () => {
     expect(jsonContentType(headers({ "content-type": "text/plain" }))).toBe(false);
   });
 
-  it("hides the handover file", () => {
+  it("hides the handover file and the local model port", () => {
     expect(blockedPath("/data/handover.json")).toBe(true);
     expect(blockedPath("/data/handover.json?x=1")).toBe(true);
+    expect(blockedPath("/ollama")).toBe(true);
+    expect(blockedPath("/api/ollama/chat")).toBe(true);
+    expect(blockedPath("/api/tags")).toBe(true);
     expect(blockedPath("/api/mail")).toBe(false);
+    expect(blockedPath("/api/chat")).toBe(false);
+    expect(blockedPath("/api/ollama")).toBe(false);
+  });
+
+  it("sends HTTPS locking only on a secure request", () => {
+    expect(securityHeaders(true)["strict-transport-security"]).toContain("max-age=");
+    expect(securityHeaders(false)["strict-transport-security"]).toBeUndefined();
   });
 });
