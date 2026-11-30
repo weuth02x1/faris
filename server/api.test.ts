@@ -121,6 +121,23 @@ describe("handover api", () => {
     expect(await app.account(shahad)).toMatchObject({ hasPassword: true });
   });
 
+  it("recognizes the signed-in company account when the mailbox is linked", async () => {
+    const app = await api();
+    const cursor = { sub: "user:cursor-shahad", email: "shahad0x66@gmail.com", name: "شهد", emailVerified: true };
+    expect(await app.account(cursor)).toMatchObject({
+      registered: true,
+      hasPassword: false,
+      email: "shahad@alfarisgrp.com",
+    });
+    expect(await app.account(stranger)).toMatchObject({ registered: false });
+    const ok = await app.login(cursor, { email: "shahad@alfarisgrp.com", password: "shahad-pass-1" });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ employee: true, email: "shahad@alfarisgrp.com", name: "شهد" });
+    expect(JSON.stringify(ok.body)).not.toContain("gmail.com");
+    expect((await app.sessionActor(cursor, ok.sessionId ?? ""))?.email).toBe("shahad@alfarisgrp.com");
+    expect((await app.login(cursor, { email: "noura@alfarisgrp.com", password: "shahad-pass-1" })).status).toBe(403);
+  });
+
   it("refuses an assignee outside the company directory", async () => {
     const { dispatch } = await api();
     const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" }, shahad);

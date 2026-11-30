@@ -140,11 +140,15 @@ export function createApi(database: Database = shared()) {
 
   async function account(actor: Actor) {
     const rows = actor.emailVerified
-      ? await database.query<Row>("select (password_hash is not null) as has_password from employees where lower(email) = lower($1)", [actor.email])
+      ? await database.query<Row>(
+          `select email, (password_hash is not null) as has_password from employees
+           where lower(email) = lower($1) or lower(coalesce(sign_in_email, '')) = lower($1)`,
+          [actor.email],
+        )
       : [];
     return {
       name: actor.name || actor.email,
-      email: actor.email,
+      email: rows[0] ? String(rows[0].email) : actor.email,
       title: "",
       hr: false,
       employee: false,
@@ -164,11 +168,15 @@ export function createApi(database: Database = shared()) {
     const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
     const password = typeof payload.password === "string" ? payload.password : "";
     const rows = await database.query<Row>(
-      "select id, name, email, title, hr, role, password_hash from employees where lower(email) = lower($1)",
+      `select id, name, email, title, hr, role, password_hash, sign_in_email from employees
+       where lower(email) = lower($1) or lower(coalesce(sign_in_email, '')) = lower($1)`,
       [actor.email],
     );
     const employee = rows[0];
-    if (!employee || !sameEmail(String(employee.email), email)) {
+    const linked =
+      employee &&
+      (sameEmail(String(employee.email), email) || sameEmail(String(employee.sign_in_email ?? ""), email));
+    if (!linked) {
       await noteFailure(actor, attempt, lockedUntil);
       return { status: 403, body: { error: "الدخول يكون بإيميل حسابك إذا كان ضمن موظفي الشركة." } };
     }
@@ -212,13 +220,16 @@ export function createApi(database: Database = shared()) {
   async function sessionActor(actor: Actor, sessionId: string): Promise<Actor | null> {
     if (!actor?.emailVerified || !actor.sub || !sessionId) return null;
     const rows = await database.query<Row>(
-      `select e.id, e.name, e.email from sessions s
+      `select e.id, e.name, e.email, e.sign_in_email from sessions s
        join employees e on e.id = s.employee_id
        where s.id = $1 and s.viewer_sub = $2 and s.expires_at > now()`,
       [sessionId, actor.sub],
     );
     const row = rows[0];
-    if (!row || !sameEmail(String(row.email), actor.email)) return null;
+    const linked =
+      row &&
+      (sameEmail(String(row.email), actor.email) || sameEmail(String(row.sign_in_email ?? ""), actor.email));
+    if (!linked) return null;
     return { sub: `staff:${row.id}`, email: String(row.email), name: String(row.name), emailVerified: true };
   }
 
