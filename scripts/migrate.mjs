@@ -9,7 +9,18 @@ if (url === "" || files.length === 0) {
   console.log("migrate: nothing to do");
   process.exit(0);
 }
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url });
+const connectionString = process.env.DATABASE_URL_UNPOOLED?.trim() || url;
+const host = (() => {
+  try {
+    return new URL(connectionString).hostname;
+  } catch {
+    return "";
+  }
+})();
+const client = new pg.Client({
+  connectionString,
+  ssl: host.endsWith(".supabase.co") || host.endsWith(".supabase.com") ? { rejectUnauthorized: true } : undefined,
+});
 await client.connect();
 try {
   await client.query("set lock_timeout = '60s'");

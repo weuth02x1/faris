@@ -30,10 +30,21 @@ function loadPg() {
   return pgClient;
 }
 
+function poolOptions(connectionString: string): pg.PoolConfig {
+  const options: pg.PoolConfig = { connectionString, max: 5 };
+  try {
+    const host = new URL(connectionString).hostname;
+    if (host.endsWith(".supabase.co") || host.endsWith(".supabase.com")) options.ssl = { rejectUnauthorized: true };
+  } catch {
+    return options;
+  }
+  return options;
+}
+
 async function postgresPool() {
   if (!pool) {
     const pg = await loadPg();
-    pool = new pg.Pool({ connectionString: databaseUrl, max: 5 });
+    pool = new pg.Pool(poolOptions(databaseUrl));
     pool.on("error", () => undefined);
   }
   return pool;
