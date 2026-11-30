@@ -116,7 +116,6 @@ export function createApi(
       const remoteRequests = await link.pullRequests();
       sharedHandovers = [];
       if (remoteRequests) {
-        await mergeFarisRequests(remoteRequests);
         sharedHandovers = remoteRequests.flatMap((item) => {
           if (item.source !== "handover") return [];
           const request = leaveFromShared(item.document);
@@ -131,90 +130,21 @@ export function createApi(
   async function mergePeople(remote: SharedPerson[]) {
     const usable = remote.filter((person) => companyEmail(person.email));
     const remoteEmails = new Set(usable.map((person) => person.email));
-    const storedIds = new Map<string, string>();
     for (const person of usable) {
-      const rows = await database.query<Row>("select id, role, hr, approved from employees where lower(email) = lower($1) or id = $2", [
-        person.email,
-        person.id,
-      ]);
-      const current = rows[0];
-      const role = person.role === "owner" || person.role === "admin" ? person.role : roleOf(current?.role);
-      const hr = current?.hr === true || person.hr;
-      const approved = current?.approved === true || person.approved;
-      const number = person.employeeNumber || person.id;
-      const name = person.name || person.email;
-      const title = person.title || "موظف";
-      const department = person.department || "الفارس";
-      if (!current) {
-        const taken = await database.query<Row>("select id from employees where id = $1", [person.id]);
-        if (taken[0]) continue;
-        await database.query(
-          `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, approved)
-           values ($1,$2,$3,$4,$5,$6,null,$7,$8,$9)`,
-          [person.id, name, person.email, number, title, department, hr, role, approved],
-        );
-        storedIds.set(person.email, person.id);
-      } else {
-        await database.query(
-          "update employees set name = $2, employee_number = $3, title = $4, department = $5, hr = $6, role = $7, approved = $8 where id = $1",
-          [String(current.id), name, number, title, department, hr, role, approved],
-        );
-        storedIds.set(person.email, String(current.id));
-      }
-    }
-    const known = new Set((await database.query<Row>("select id from employees")).map((row) => String(row.id)));
-    for (const person of usable) {
-      const storedId = storedIds.get(person.email);
-      if (!storedId || !person.managerId || !known.has(person.managerId)) continue;
-      await database.query("update employees set manager_id = $2 where id = $1", [storedId, person.managerId]);
+      const rows = await database.query<Row>("select id from employees where lower(email) = lower($1) or id = $2", [person.email, person.id]);
+      if (rows[0]) continue;
+      const taken = await database.query<Row>("select id from employees where id = $1", [person.id]);
+      if (taken[0]) continue;
+      await database.query(
+        `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, approved)
+         values ($1,$2,$3,$4,$5,$6,null,false,'employee',false)`,
+        [person.id, person.name || person.email, person.email, person.employeeNumber || person.id, person.title || "موظف", person.department || "الفارس"],
+      );
     }
     const local = await database.query<Row>("select * from employees");
     for (const row of local) {
       if (remoteEmails.has(String(row.email).toLowerCase())) continue;
       await link.pushPerson(sharedFrom(employeeFrom(row)));
-    }
-  }
-
-  async function mergeFarisRequests(remote: { source: string; document: Record<string, unknown> }[]) {
-    for (const item of remote) {
-      if (item.source !== "faris") continue;
-      const request = leaveFromShared(item.document);
-      if (!request || !companyEmail(request.requesterEmail)) continue;
-      const peopleRows = await database.query<Row>("select id from employees where id = $1 or id = $2", [request.requesterId, request.assigneeId]);
-      const ids = new Set(peopleRows.map((row) => String(row.id)));
-      if (!ids.has(request.requesterId) || !ids.has(request.assigneeId)) continue;
-      const existing = await database.query<Row>("select id from leave_requests where id = $1", [request.id]);
-      if (!existing[0]) {
-        await database.query(
-          `insert into leave_requests
-           (id, token, owner_sub, requester_id, requester_name, requester_email, assignee_id, start_on, end_on, tasks, leftover, status, reject_reason, hr_note, decided_at, issued_at, created_at)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
-          [
-            request.id,
-            id(),
-            "shared",
-            request.requesterId,
-            request.requesterName,
-            request.requesterEmail,
-            request.assigneeId,
-            request.start,
-            request.end,
-            request.tasks,
-            request.leftover,
-            request.status,
-            request.rejectReason,
-            request.hrNote,
-            request.decidedAt,
-            request.issuedAt,
-            request.createdAt || new Date().toISOString(),
-          ],
-        );
-      } else {
-        await database.query(
-          "update leave_requests set status = $2, reject_reason = $3, hr_note = $4, decided_at = $5, issued_at = $6 where id = $1",
-          [request.id, request.status, request.rejectReason, request.hrNote, request.decidedAt, request.issuedAt],
-        );
-      }
     }
   }
 

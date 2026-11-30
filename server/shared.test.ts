@@ -30,12 +30,13 @@ describe("shared supabase directory", () => {
   });
 
   it("rejects a non-https project url", () => {
-    expect(createShared({ SUPABASE_URL: "http://example.supabase.co", SUPABASE_ANON_KEY: "key" }).ready()).toBe(false);
+    expect(createShared({ SUPABASE_URL: "http://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "key" }).ready()).toBe(false);
+    expect(createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-key" }).ready()).toBe(false);
   });
 
   it("publishes an employee and a request without the approval token", async () => {
     const seen: { path: string; body?: string }[] = [];
-    const link = createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-key" }, async (path, init) => {
+    const link = createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "server-key" }, async (path, init) => {
       seen.push({ path, body: init?.body?.toString() });
       return new Response("[]", { status: 201 });
     });
@@ -72,7 +73,7 @@ describe("shared supabase directory", () => {
   });
 
   it("reads both faris and handover requests", async () => {
-    const link = createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-key" }, async () => {
+    const link = createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "server-key" }, async () => {
       return new Response(
         JSON.stringify([
           {
@@ -110,7 +111,7 @@ describe("shared supabase directory", () => {
   });
 
   it("ignores a missing table", async () => {
-    const link = createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_ANON_KEY: "public-key" }, async () => new Response("", { status: 404 }));
+    const link = createShared({ SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "server-key" }, async () => new Response("", { status: 404 }));
     expect(await link.pullPeople()).toBeNull();
   });
 });

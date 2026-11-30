@@ -14,7 +14,7 @@ create table if not exists shared_employees (
   manager_id text,
   hr boolean not null default false,
   role text not null default 'employee',
-  approved boolean not null default true,
+  approved boolean not null default false,
   updated_at timestamptz not null default now()
 );
 
@@ -32,11 +32,8 @@ create index if not exists shared_requests_source_idx on shared_requests (source
 alter table shared_employees enable row level security;
 alter table shared_requests enable row level security;
 
-grant select, insert, update, delete on shared_employees to anon, authenticated;
-grant select, insert, update, delete on shared_requests to anon, authenticated;
-
 drop policy if exists shared_employees_app on shared_employees;
-create policy shared_employees_app on shared_employees for all to anon, authenticated using (true) with check (true);
-
 drop policy if exists shared_requests_app on shared_requests;
-create policy shared_requests_app on shared_requests for all to anon, authenticated using (true) with check (true);
+
+revoke all on shared_employees from public, anon, authenticated;
+revoke all on shared_requests from public, anon, authenticated;

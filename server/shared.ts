@@ -43,7 +43,7 @@ const handoverStatuses = new Set(["draft", "pending_acceptance", "pending_manage
 export function createShared(env: NodeJS.ProcessEnv = process.env, fetcher: FetchLike = fetch): SharedLink {
   function credentials() {
     const url = env.SUPABASE_URL?.trim() ?? "";
-    const key = env.SUPABASE_ANON_KEY?.trim() ?? "";
+    const key = env.SUPABASE_SERVICE_ROLE_KEY?.trim() ?? "";
     if (!url || !key) return null;
     try {
       if (new URL(url).protocol !== "https:") return null;
