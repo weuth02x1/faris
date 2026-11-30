@@ -166,6 +166,25 @@ describe("handover api", () => {
     expect(await page.json()).toMatchObject({ registered: false, employee: false, hasPassword: false });
   });
 
+  it("says no to a personal email and tells an existing account it is already there", async () => {
+    const database = await createTestDatabase();
+    await seed(database);
+    const app = createApi(database, { nextCode: () => "482913", deliver: async () => "sent" });
+    const personal = await app.requestCode({ email: "person@gmail.com", purpose: "signup" });
+    expect(personal.status).toBe(400);
+    expect(personal.body).toMatchObject({ error: "لا، الإيميل لازم يكون من الفارس." });
+    expect((await app.loginOpen({ email: "person@gmail.com", password: "new-pass-1", purpose: "signup" })).body).toMatchObject({
+      error: "لا، الإيميل لازم يكون من الفارس.",
+    });
+    expect((await app.login(staff, { email: staff.email, password: "staff-pass-1" })).status).toBe(200);
+    const taken = await app.requestCode({ email: staff.email, purpose: "signup" });
+    expect(taken.status).toBe(409);
+    expect(taken.body).toMatchObject({ error: "الحساب موجود مسبقاً." });
+    expect((await app.loginOpen({ email: staff.email, password: "other-pass-1", code: "482913", purpose: "signup" })).body).toMatchObject({
+      error: "الحساب موجود مسبقاً.",
+    });
+  });
+
   it("creates an account only after a code is sent to a company email", async () => {
     const database = await createTestDatabase();
     await seed(database);

@@ -534,6 +534,16 @@ a.item { display: block; text-decoration: none; color: inherit; }
 }
 .email-row span { color: var(--beige); white-space: nowrap; }
 .login-card .solid, .login-card .ghost { height: 48px; margin-top: 4px; }
+.login-card .text-btn {
+  height: auto;
+  margin: 0;
+  padding: 4px 0 0;
+  border: 0;
+  background: none;
+  color: var(--beige);
+  cursor: pointer;
+  font: inherit;
+}
 .acct .logout {
   margin-top: 8px;
   color: var(--beige);

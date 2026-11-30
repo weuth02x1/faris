@@ -334,9 +334,10 @@ export function createApi(
   }
 
   async function requestCode(body?: unknown, source = "") {
-    const payload = body && typeof body === "object" ? (body as { email?: unknown }) : {};
+    const payload = body && typeof body === "object" ? (body as { email?: unknown; purpose?: unknown }) : {};
     const email = companyEmail(payload.email);
-    if (!email) return { status: 400, body: { error: "الإيميل لازم يكون من نطاق الفارس." } };
+    const signup = payload.purpose === "signup";
+    if (!email) return { status: 400, body: { error: "لا، الإيميل لازم يكون من الفارس." } };
     const codeKey = `code:${email}`;
     const locked = await database.query<Row>("select locked_until from login_attempts where viewer_sub = $1 and locked_until > now()", [codeKey]);
     if (locked[0]) return { status: 429, body: { error: "حاولي بعد قليل." } };
@@ -359,6 +360,12 @@ export function createApi(
       return true;
     });
     if (!reserved) return { status: 429, body: { error: "حاولي بعد قليل." } };
+    if (signup) {
+      const existing = await database.query<Row>("select password_hash from employees where lower(email) = lower($1)", [email]);
+      if (typeof existing[0]?.password_hash === "string" && existing[0].password_hash.length > 0) {
+        return { status: 409, body: { error: "الحساب موجود مسبقاً." } };
+      }
+    }
     const code = nextCode();
     if (!/^\d{6}$/.test(code)) return { status: 500, body: { error: "تعذر إرسال الرمز." } };
     const codeId = id();
@@ -426,12 +433,20 @@ export function createApi(
   }
 
   async function loginOpen(body?: unknown) {
-    const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown; code?: unknown }) : {};
+    const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown; code?: unknown; purpose?: unknown }) : {};
+    const signup = payload.purpose === "signup";
     const email = companyEmail(payload.email) ?? "";
     const password = typeof payload.password === "string" ? payload.password : "";
     const code = typeof payload.code === "string" ? payload.code.trim() : "";
+    if (signup && !email) return { status: 400, body: { error: "لا، الإيميل لازم يكون من الفارس." } };
     if (!email) return denied;
     if (password.length < 10 || password.length > 200) return { status: 400, body: { error: "كلمة المرور ١٠ أحرف على الأقل." } };
+    if (signup) {
+      const existing = await database.query<Row>("select password_hash from employees where lower(email) = lower($1)", [email]);
+      if (typeof existing[0]?.password_hash === "string" && existing[0].password_hash.length > 0) {
+        return { status: 409, body: { error: "الحساب موجود مسبقاً." } };
+      }
+    }
     const attemptKey = `open:${email}`;
     const slot = await claimAttempt(attemptKey, 8);
     if (!slot && !(await claimSlow(attemptKey))) return { status: 429, body: { error: "حاولي بعد قليل." } };
