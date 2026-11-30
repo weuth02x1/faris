@@ -15,6 +15,24 @@ import {
   type Mail,
 } from "../src/handover";
 import { ollamaStatus, phraseReply } from "./ollama";
+import { passwordOk } from "./session";
+
+const loginFailures = new Map<string, { count: number; until: number }>();
+
+function tooManyLogins(email: string) {
+  const row = loginFailures.get(email);
+  return Boolean(row && row.until > Date.now() && row.count >= 8);
+}
+
+function noteLogin(email: string, ok: boolean) {
+  if (ok) {
+    loginFailures.delete(email);
+    return;
+  }
+  const row = loginFailures.get(email);
+  const count = (row && row.until > Date.now() ? row.count : 0) + 1;
+  loginFailures.set(email, { count, until: Date.now() + 10 * 60 * 1000 });
+}
 
 type Store = { requests: LeaveRequest[]; mails: Mail[] };
 
@@ -132,7 +150,37 @@ export function createApi(file = path.join(os.tmpdir(), "faris", "handover-local
     const parsed = new URL(url, "http://faris.local");
     const parts = parsed.pathname.split("/").filter(Boolean);
     const payload = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-    if (!actor?.sub || !actor.email) return { status: 401, body: { error: "لازم تسجيل الدخول." } };
+
+    if (method === "POST" && parsed.pathname === "/api/login") {
+      const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+      const password = typeof payload.password === "string" ? payload.password : "";
+      if (tooManyLogins(email)) return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
+      const employee = employees.find((person) => person.email.toLowerCase() === email);
+      const verdict = passwordOk(password);
+      if (verdict === "missing") return { status: 503, body: { error: "كلمة مرور الشركة ما انضبطت بعد." } };
+      if (!employee || verdict !== "ok") {
+        noteLogin(email || "unknown", false);
+        return { status: 401, body: { error: "الإيميل أو كلمة المرور غير صحيحة." } };
+      }
+      noteLogin(email, true);
+      return {
+        status: 200,
+        body: {
+          name: employee.name,
+          email: employee.email,
+          title: employee.title,
+          hr: Boolean(employee.hr),
+          employee: true,
+        },
+        sessionEmployeeId: employee.id,
+      };
+    }
+
+    if (method === "POST" && parsed.pathname === "/api/logout") {
+      return { status: 200, body: { ok: true }, clearSession: true };
+    }
+
+    if (!actor?.sub || !actor.email) return { status: 401, body: { error: "سجل الدخول." } };
     const who = profile(actor);
     const now = new Date().toISOString();
     const staff = who.employee;

@@ -474,6 +474,50 @@ a.item { display: block; text-decoration: none; color: inherit; }
   header .navlink { display: none; }
 }
 
+@media (max-width: 520px) {
+  .title { font-size: 17px; }
+  .box { min-height: 68px; }
+  header .navlink { display: none; }
+}
+
+.login-shell { overflow: auto; }
+.login-main {
+  position: relative;
+  z-index: 1;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.login-card {
+  width: min(420px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 28px 22px;
+  border-radius: 28px;
+  border: 1px solid var(--line);
+  background: rgba(15, 20, 91, 0.45);
+  backdrop-filter: blur(16px);
+}
+.login-card .mark { width: 42px; height: 42px; }
+.login-brand { margin: 0; color: var(--beige); font-size: 13px; }
+.login-card h1 { margin: 0; font-family: var(--head); font-size: 32px; }
+.login-card label { display: grid; gap: 6px; color: var(--ink2); font-size: 14px; }
+.login-card input {
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(3, 4, 15, 0.55);
+  color: var(--ink);
+  padding: 0 14px;
+}
+.login-card .solid { height: 48px; margin-top: 4px; }
+.acct .logout {
+  margin-top: 8px;
+  color: var(--beige);
+  cursor: pointer;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, .glow::after { animation: none !important; transition: none !important; }
 }

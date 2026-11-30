@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   emptyDraft,
   intentLabel,
@@ -120,12 +120,103 @@ function speechCtor(): (new () => Recog) | null {
 }
 
 export function App() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [ready, setReady] = useState(false);
   const path = usePath();
+
+  useEffect(() => {
+    fetch("/api/me")
+      .then(async (response) => {
+        if (!response.ok) {
+          setMe(null);
+          return;
+        }
+        const body = (await response.json()) as Me;
+        setMe(body.employee ? body : null);
+      })
+      .catch(() => setMe(null))
+      .finally(() => setReady(true));
+  }, []);
+
+  if (!ready) return <LoginScreen mode="loading" />;
+  if (!me) return <LoginScreen mode="form" onSuccess={setMe} />;
   if (path.startsWith("/approve/")) return <ApprovePage token={decodeURIComponent(path.split("/")[2] ?? "")} />;
   if (path === "/hr") return <HrPage />;
   if (path === "/mail") return <MailPage />;
   if (path.startsWith("/form/")) return <FormPage id={decodeURIComponent(path.split("/")[2] ?? "")} />;
-  return <ChatApp />;
+  return <ChatApp me={me} onLogout={() => setMe(null)} />;
+}
+
+function LoginScreen({ mode, onSuccess }: { mode: "loading" | "form"; onSuccess?: (me: Me) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch("/api/login", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
+      onSuccess?.(body as Me);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر الدخول.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="shell login-shell">
+      <div className="glow" aria-hidden="true" />
+      <main className="login-main">
+        <form className="login-card" onSubmit={submit}>
+          <Mark className="mark" />
+          <p className="login-brand">مجموعة الفارس</p>
+          <h1>دخول الموظفين</h1>
+          <p className="example">الموقع خاص بالشركة. ادخل بإيميل الموظف وكلمة مرور الشركة.</p>
+          {mode === "loading" ? (
+            <p className="example">نتحقق من الجلسة.</p>
+          ) : (
+            <>
+              <label>
+                الإيميل
+                <input
+                  type="email"
+                  autoComplete="username"
+                  value={email}
+                  required
+                  onChange={(event) => setEmail(event.target.value)}
+                />
+              </label>
+              <label>
+                كلمة المرور
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  required
+                  minLength={8}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+              </label>
+              {error && <p className="warn">{error}</p>}
+              <button className="solid" type="submit" disabled={busy}>
+                {busy ? "ندخل..." : "دخول"}
+              </button>
+            </>
+          )}
+        </form>
+      </main>
+    </div>
+  );
 }
 
 function usePath() {
@@ -138,7 +229,7 @@ function usePath() {
   return path;
 }
 
-function ChatApp() {
+function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const [chats, setChats] = useState<StoredChat[]>(loadChats);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft());
@@ -158,8 +249,6 @@ function ChatApp() {
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
   const [handedOff, setHandedOff] = useState(false);
-  const [me, setMe] = useState<Me | null>(null);
-  const [access, setAccess] = useState<"loading" | "signedOut" | "guest" | "staff">("loading");
   const threadRef = useRef<HTMLElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -193,21 +282,6 @@ function ChatApp() {
 
   useEffect(() => {
     setMicReady(speechCtor() !== null);
-    fetch("/api/me")
-      .then(async (response) => {
-        if (response.status === 401) {
-          setAccess("signedOut");
-          return;
-        }
-        if (!response.ok) {
-          setAccess("signedOut");
-          return;
-        }
-        const body = (await response.json()) as Me;
-        setMe(body);
-        setAccess(body.employee ? "staff" : "guest");
-      })
-      .catch(() => setAccess("signedOut"));
     fetch("/api/ollama")
       .then((response) => (response.ok ? response.json() : null))
       .then((body) => {
@@ -273,7 +347,7 @@ function ChatApp() {
           body: JSON.stringify({ draft, text: clean }),
         });
         if (response.status === 401 || response.status === 403) {
-          setAccess(response.status === 401 ? "signedOut" : "guest");
+          onLogout();
           return;
         }
         if (!response.ok) throw new Error("chat");
@@ -477,27 +551,36 @@ function ChatApp() {
           <span>{(me?.name || "ف").trim().charAt(0)}</span>
           <div className={account ? "acct open" : "acct"} onClick={(event) => event.stopPropagation()}>
             <b>{me?.name || "فارس"}</b>
-            <span>{me?.title || ""}</span>
+            <span>{me.title}</span>
+            <span
+              className="logout"
+              role="button"
+              tabIndex={0}
+              onClick={() => {
+                void fetch("/api/logout", {
+                  method: "POST",
+                  headers: { "content-type": "application/json" },
+                  body: "{}",
+                }).finally(onLogout);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  void fetch("/api/logout", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: "{}",
+                  }).finally(onLogout);
+                }
+              }}
+            >
+              تسجيل الخروج
+            </span>
           </div>
         </button>
       </header>
 
       <main>
-        {access !== "staff" && (
-          <section className="hero">
-            <Mark className="mark" />
-            <h1>دخول موظفي الفارس</h1>
-            <p className="example">
-              {access === "guest"
-                ? `${me?.email ?? "هذا الحساب"} مو ضمن دليل الشركة. الدخول لإيميل الموظف الموثّق فقط.`
-                : access === "loading"
-                  ? "نتحقق من حساب الشركة."
-                  : "الموقع خاص بالشركة. سجّل الدخول من كيرسر بإيميل الفارس الموثّق."}
-            </p>
-          </section>
-        )}
-
-        {access === "staff" && !chatting && (
+        {!chatting && (
           <section className="hero">
             <Mark className="mark" />
             <h1>{me ? `مرحبا ${me.name}، وش نجهّز لك اليوم؟` : "مرحبا، وش نجهّز لك اليوم؟"}</h1>
@@ -505,7 +588,7 @@ function ChatApp() {
           </section>
         )}
 
-        {access === "staff" && chatting && (
+        {chatting && (
           <section className="thread" ref={threadRef} aria-live="polite">
             {bubbles.map((bubble, index) => (
               <div key={index} className={bubble.from === "user" ? "msg user" : "msg bot"}>
@@ -531,7 +614,7 @@ function ChatApp() {
           </section>
         )}
 
-        {access === "staff" && <div className="composer">
+        <div className="composer">
           {filled.length > 0 && (
             <section className="draft" aria-label="المسودة">
               <div className="draft-head">
@@ -632,7 +715,7 @@ function ChatApp() {
           {choices.length > 0 && (
             <p className="hint">الأسماء من دليل تجريبي على نطاق الفارس: نورة، فهد، ولمى. ليست حسابات حقيقية.</p>
           )}
-        </div>}
+        </div>
       </main>
     </div>
   );

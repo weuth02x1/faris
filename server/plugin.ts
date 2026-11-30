@@ -3,14 +3,23 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { getIdentity } from "../cursor/identity";
+import { employeeById } from "../src/directory";
 import { createApi, type Actor } from "./api";
-import { blockedPath, fetchSiteAllowed, jsonContentType, originAllowed, readBody } from "./guard";
+import { blockedPath, fetchSiteAllowed, header, jsonContentType, originAllowed, readBody } from "./guard";
+import { clearSessionCookie, cookieValue, issueSession, readSession, sessionCookie } from "./session";
 
-function send(res: ServerResponse, status: number, body: unknown) {
+function secureRequest(req: IncomingMessage) {
+  const proto = header(req.headers, "x-forwarded-proto").split(",")[0].trim();
+  const origin = header(req.headers, "origin");
+  return proto === "https" || origin.startsWith("https://");
+}
+
+function send(res: ServerResponse, status: number, body: unknown, cookie?: string) {
   res.statusCode = status;
   res.setHeader("content-type", "application/json; charset=utf-8");
   res.setHeader("cache-control", "private, no-store");
   res.setHeader("x-content-type-options", "nosniff");
+  if (cookie) res.setHeader("set-cookie", cookie);
   res.end(JSON.stringify(body));
 }
 
@@ -64,23 +73,35 @@ export function handoverApi(): Plugin {
       }
 
       const identity = await getIdentity(req);
-      if (!identity.verified || identity.kind !== "person") {
+      if (!identity.verified || identity.kind !== "person" || !identity.emailVerified) {
         send(res, 401, { error: "لازم تسجيل الدخول." });
         return;
       }
-      if (!identity.email || identity.emailVerified !== true) {
-        send(res, 401, { error: "الإيميل غير موثّق." });
-        return;
-      }
-      const actor: Actor = {
-        sub: identity.sub,
-        email: identity.email,
-        name: identity.name,
-        emailVerified: true,
-      };
+      const pathname = url.split("?")[0];
+      const secure = secureRequest(req);
       const api = identity.stage === "preview" ? preview : production;
+      let actor: Actor | null = null;
+      if (pathname !== "/api/login" && pathname !== "/api/logout") {
+        const employee = employeeById(readSession(cookieValue(header(req.headers, "cookie"))));
+        if (!employee) {
+          send(res, 401, { error: "سجل الدخول." });
+          return;
+        }
+        actor = {
+          sub: `staff:${employee.id}`,
+          email: employee.email,
+          name: employee.name,
+          emailVerified: true,
+        };
+      }
       const result = await api.dispatch(req.method ?? "GET", url, body, actor);
-      send(res, result.status, result.body);
+      const sessionId = "sessionEmployeeId" in result ? result.sessionEmployeeId : undefined;
+      const cookie = sessionId
+        ? sessionCookie(issueSession(sessionId), secure)
+        : "clearSession" in result && result.clearSession
+          ? clearSessionCookie(secure)
+          : undefined;
+      send(res, result.status, result.body, cookie);
     } catch (error) {
       const tooLarge = error instanceof Error && error.message === "too-large";
       if (!res.headersSent) send(res, tooLarge ? 413 : 500, { error: tooLarge ? "الطلب أكبر من اللازم." : "تعذر التنفيذ." });

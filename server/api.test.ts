@@ -107,6 +107,18 @@ describe("handover api", () => {
     expect(letters.some((letter) => letter.body.includes("عندي تسليم ثاني"))).toBe(true);
   });
 
+  it("logs in a company employee and rejects a bad password", async () => {
+    const { dispatch } = api();
+    delete process.env.CURSOR_APP_ID;
+    delete process.env.FARIS_STAFF_PASSWORD;
+    const bad = await dispatch("POST", "/api/login", { email: "shahad@alfarisgrp.com", password: "short" });
+    expect(bad.status).toBe(401);
+    const ok = await dispatch("POST", "/api/login", { email: "shahad@alfarisgrp.com", password: "local-pass" });
+    expect(ok.status).toBe(200);
+    expect(ok.body).toMatchObject({ employee: true, email: "shahad@alfarisgrp.com" });
+    expect(ok).not.toHaveProperty("token");
+  });
+
   it("refuses an assignee outside the company directory", async () => {
     const { dispatch } = api();
     const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" }, shahad);
