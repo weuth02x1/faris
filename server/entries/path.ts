@@ -1,4 +1,4 @@
-import { callWeb } from "../server/call";
+import { callWeb } from "../call";
 
 export const runtime = "nodejs";
 
