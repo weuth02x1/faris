@@ -17,6 +17,7 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { deliverMail, sendVerification } from "./mailer";
 import { companyReply, ollamaStatus, phraseReply } from "./ollama";
 import { hashPassword, verifyPassword } from "./passwords";
+import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
 
 const REQUEST_LIMIT = 40;
 const FILE_LIMIT = 40;
@@ -92,13 +93,179 @@ function clip(value: unknown, max: number) {
 
 export function createApi(
   database: Database = shared(),
-  options: { nextCode?: () => string; deliver?: (to: string, code: string) => Promise<string> } = {},
+  options: { nextCode?: () => string; deliver?: (to: string, code: string) => Promise<string>; shared?: SharedLink } = {},
 ) {
   const nextCode = options.nextCode ?? (() => String(randomInt(0, 1_000_000)).padStart(6, "0"));
   const deliver = options.deliver ?? sendVerification;
+  const link = options.shared ?? companyShared;
+  let syncedUntil = 0;
+  let sharedHandovers: LeaveRequest[] = [];
+
   async function people() {
+    await syncShared();
     const rows = await database.query("select * from employees order by name");
     return rows.map(employeeFrom);
+  }
+
+  async function syncShared() {
+    if (!link.ready() || Date.now() < syncedUntil) return;
+    syncedUntil = Date.now() + 15_000;
+    try {
+      const remotePeople = await link.pullPeople();
+      if (remotePeople) await mergePeople(remotePeople);
+      const remoteRequests = await link.pullRequests();
+      sharedHandovers = [];
+      if (remoteRequests) {
+        await mergeFarisRequests(remoteRequests);
+        sharedHandovers = remoteRequests.flatMap((item) => {
+          if (item.source !== "handover") return [];
+          const request = leaveFromShared(item.document);
+          return request ? [request] : [];
+        });
+      }
+    } catch {
+      syncedUntil = 0;
+    }
+  }
+
+  async function mergePeople(remote: SharedPerson[]) {
+    const usable = remote.filter((person) => companyEmail(person.email));
+    const remoteEmails = new Set(usable.map((person) => person.email));
+    const storedIds = new Map<string, string>();
+    for (const person of usable) {
+      const rows = await database.query<Row>("select id, role, hr, approved from employees where lower(email) = lower($1) or id = $2", [
+        person.email,
+        person.id,
+      ]);
+      const current = rows[0];
+      const role = person.role === "owner" || person.role === "admin" ? person.role : roleOf(current?.role);
+      const hr = current?.hr === true || person.hr;
+      const approved = current?.approved === true || person.approved;
+      const number = person.employeeNumber || person.id;
+      const name = person.name || person.email;
+      const title = person.title || "موظف";
+      const department = person.department || "الفارس";
+      if (!current) {
+        const taken = await database.query<Row>("select id from employees where id = $1", [person.id]);
+        if (taken[0]) continue;
+        await database.query(
+          `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, approved)
+           values ($1,$2,$3,$4,$5,$6,null,$7,$8,$9)`,
+          [person.id, name, person.email, number, title, department, hr, role, approved],
+        );
+        storedIds.set(person.email, person.id);
+      } else {
+        await database.query(
+          "update employees set name = $2, employee_number = $3, title = $4, department = $5, hr = $6, role = $7, approved = $8 where id = $1",
+          [String(current.id), name, number, title, department, hr, role, approved],
+        );
+        storedIds.set(person.email, String(current.id));
+      }
+    }
+    const known = new Set((await database.query<Row>("select id from employees")).map((row) => String(row.id)));
+    for (const person of usable) {
+      const storedId = storedIds.get(person.email);
+      if (!storedId || !person.managerId || !known.has(person.managerId)) continue;
+      await database.query("update employees set manager_id = $2 where id = $1", [storedId, person.managerId]);
+    }
+    const local = await database.query<Row>("select * from employees");
+    for (const row of local) {
+      if (remoteEmails.has(String(row.email).toLowerCase())) continue;
+      await link.pushPerson(sharedFrom(employeeFrom(row)));
+    }
+  }
+
+  async function mergeFarisRequests(remote: { source: string; document: Record<string, unknown> }[]) {
+    for (const item of remote) {
+      if (item.source !== "faris") continue;
+      const request = leaveFromShared(item.document);
+      if (!request || !companyEmail(request.requesterEmail)) continue;
+      const peopleRows = await database.query<Row>("select id from employees where id = $1 or id = $2", [request.requesterId, request.assigneeId]);
+      const ids = new Set(peopleRows.map((row) => String(row.id)));
+      if (!ids.has(request.requesterId) || !ids.has(request.assigneeId)) continue;
+      const existing = await database.query<Row>("select id from leave_requests where id = $1", [request.id]);
+      if (!existing[0]) {
+        await database.query(
+          `insert into leave_requests
+           (id, token, owner_sub, requester_id, requester_name, requester_email, assignee_id, start_on, end_on, tasks, leftover, status, reject_reason, hr_note, decided_at, issued_at, created_at)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+          [
+            request.id,
+            id(),
+            "shared",
+            request.requesterId,
+            request.requesterName,
+            request.requesterEmail,
+            request.assigneeId,
+            request.start,
+            request.end,
+            request.tasks,
+            request.leftover,
+            request.status,
+            request.rejectReason,
+            request.hrNote,
+            request.decidedAt,
+            request.issuedAt,
+            request.createdAt || new Date().toISOString(),
+          ],
+        );
+      } else {
+        await database.query(
+          "update leave_requests set status = $2, reject_reason = $3, hr_note = $4, decided_at = $5, issued_at = $6 where id = $1",
+          [request.id, request.status, request.rejectReason, request.hrNote, request.decidedAt, request.issuedAt],
+        );
+      }
+    }
+  }
+
+  function sharedFrom(person: Employee): SharedPerson {
+    return {
+      id: person.id,
+      email: person.email,
+      name: person.name,
+      nameEn: person.name,
+      employeeNumber: person.employeeNumber,
+      title: person.title,
+      titleEn: person.title,
+      department: person.department,
+      departmentEn: person.department,
+      section: "",
+      sectionEn: "",
+      branchId: "",
+      managerId: person.managerId,
+      hr: Boolean(person.hr),
+      role: roleOf(person.role),
+      approved: person.approved !== false,
+    };
+  }
+
+  async function publishPerson(person: Employee) {
+    if (!link.ready()) return;
+    try {
+      await link.pushPerson(sharedFrom(person));
+      syncedUntil = 0;
+    } catch {
+      syncedUntil = 0;
+    }
+  }
+
+  async function publishRequestId(requestId: string) {
+    if (!link.ready()) return;
+    try {
+      const rows = await database.query<Row>("select * from leave_requests where id = $1", [requestId]);
+      if (!rows[0]) return;
+      const request = requestFrom(rows[0]);
+      await link.pushRequest({
+        id: request.id,
+        source: "faris",
+        status: request.status,
+        requesterEmail: request.requesterEmail,
+        document: farisDocument(request),
+      });
+      syncedUntil = 0;
+    } catch {
+      syncedUntil = 0;
+    }
   }
 
   function byId(list: Employee[], employeeId: string | null | undefined) {
@@ -368,8 +535,10 @@ export function createApi(
     if (Number(count[0]?.count ?? 0) >= 80) return { status: 429, body: { error: "وصل حد حسابات الشركة." } };
     const name = email.split("@")[0].replace(/[._-]+/g, " ").trim();
     if (name.length < 2) return { status: 400, body: { error: "اكتبي اسم الإيميل." } };
+    const employeeNumber = String(2000 + randomInt(0, 7000));
+    const personId = id();
     const created: Row = {
-      id: id(),
+      id: personId,
       name,
       email,
       title: "موظف",
@@ -380,8 +549,20 @@ export function createApi(
     await database.query(
       `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, approved, password_hash)
        values ($1,$2,$3,$4,$5,$6,null,false,'employee',false,$7)`,
-      [created.id, name, email, String(2000 + randomInt(0, 7000)), "موظف", "الفارس", hash],
+      [personId, name, email, employeeNumber, "موظف", "الفارس", hash],
     );
+    await publishPerson({
+      id: personId,
+      name,
+      email,
+      employeeNumber,
+      title: "موظف",
+      department: "الفارس",
+      managerId: null,
+      hr: false,
+      role: "employee",
+      approved: false,
+    });
     await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
     return sessionFor(created);
   }
@@ -512,16 +693,18 @@ export function createApi(
          values ($1,$2,$3,$4,$5,$6,$7,false,$8,true)`,
         [personId, name, email, employeeNumber, title, department, managerId, role],
       );
+      await publishPerson({ id: personId, name, email, employeeNumber, title, department, managerId, hr: false, role, approved: true });
       return { status: 201, body: { id: personId, name, email, title, department, role } };
     }
 
     if (method === "POST" && parts[0] === "api" && parts[1] === "people" && parts[2] && parts.length === 3) {
       if (!employee || !canManagePeople(roleOf(employee.role))) return { status: 403, body: { error: "إدارة المعتمدين للمالك." } };
-      if (!/^[a-z0-9_-]{1,40}$/.test(parts[2])) return { status: 404, body: { error: "الشخص غير موجود." } };
+      if (!/^[a-z0-9_-]{1,80}$/.test(parts[2])) return { status: 404, body: { error: "الشخص غير موجود." } };
       if (payload.approved === true && payload.role == null) {
         const target = list.find((person) => person.id === parts[2]);
         if (!target) return { status: 404, body: { error: "الشخص غير موجود." } };
         await database.query("update employees set approved = true where id = $1", [target.id]);
+        await publishPerson({ ...target, approved: true });
         return { status: 200, body: { id: target.id, approved: true } };
       }
       const role: Role | null = payload.role === "owner" || payload.role === "admin" || payload.role === "employee" ? payload.role : null;
@@ -533,6 +716,7 @@ export function createApi(
         if (owners.length < 2) return { status: 409, body: { error: "لازم يبقى مالك واحد على الأقل." } };
       }
       await database.query("update employees set role = $2 where id = $1", [target.id, role]);
+      await publishPerson({ ...target, role });
       return { status: 200, body: { id: target.id, role } };
     }
 
@@ -665,6 +849,7 @@ export function createApi(
           createdAt: now,
         },
       ]);
+      await publishRequestId(request.id);
       return { status: 201, body: view(request, list) };
     }
 
@@ -697,6 +882,10 @@ export function createApi(
         return { status: 200, body: view(request, list), letters: decisionMails(request, now, id, list) };
       });
       if (outcome.letters) await saveMails(outcome.letters);
+      if (outcome.status === 200) {
+        const saved = await database.query<Row>("select id from leave_requests where token = $1", [parts[2]]);
+        if (saved[0]) await publishRequestId(String(saved[0].id));
+      }
       const { letters: _letters, ...result } = outcome;
       return result;
     }
@@ -704,11 +893,17 @@ export function createApi(
     if (method === "GET" && parsed.pathname === "/api/hr") {
       if (!employee?.hr) return { status: 403, body: { error: "هذه الصفحة للموارد البشرية." } };
       const rows = await database.query<Row>("select * from leave_requests order by created_at desc limit 100");
-      return { status: 200, body: rows.map((row) => view(requestFrom(row), list)) };
+      const local = rows.map((row) => view(requestFrom(row), list));
+      const seen = new Set(local.map((item) => item.request.id));
+      const extra = sharedHandovers.filter((request) => !seen.has(request.id)).map((request) => view(request, list));
+      return { status: 200, body: [...local, ...extra] };
     }
 
     if (method === "POST" && parts[0] === "api" && parts[1] === "hr" && parts[2]) {
       if (!employee?.hr) return { status: 403, body: { error: "هذا الإجراء للموارد البشرية." } };
+      if (sharedHandovers.some((request) => request.id === parts[2])) {
+        return { status: 409, body: { error: "هذا الطلب يتابع من نظام التسليم." } };
+      }
       const outcome = await database.transaction(async (query) => {
         const rows = await query<Row>("select * from leave_requests where id = $1 for update", [parts[2]]);
         const request = rows[0] ? requestFrom(rows[0]) : null;
@@ -746,6 +941,7 @@ export function createApi(
         return { status: 200, body: view(request, list), letters: issueMails(request, now, id, list) };
       });
       if (outcome.letters) await saveMails(outcome.letters);
+      if (outcome.status === 200) await publishRequestId(parts[2]);
       const { letters: _letters, ...result } = outcome;
       return result;
     }
