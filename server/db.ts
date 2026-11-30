@@ -1,7 +1,6 @@
 import { readFile, readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
 export type Query = <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
@@ -13,18 +12,15 @@ export type Database = {
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 let pool: pg.Pool | undefined;
-let local: Promise<PGlite> | undefined;
+
+type LocalDb = {
+  exec: (script: string) => Promise<unknown>;
+  query: <T>(text: string, params?: unknown[]) => Promise<{ rows: T[] }>;
+};
+
+let local: Promise<LocalDb> | undefined;
 
 function migrationsDir() {
-  // The published function is bundled as CommonJS, where import.meta.url is empty.
-  // Reading it at load time crashed every API route before a JSON reply could be sent.
-  let metaUrl = "";
-  try {
-    metaUrl = import.meta.url || "";
-  } catch {
-    metaUrl = "";
-  }
-  if (metaUrl) return path.join(path.dirname(fileURLToPath(metaUrl)), "../migrations");
   return path.join(process.cwd(), "migrations");
 }
 
@@ -92,8 +88,14 @@ async function localDatabase() {
   return local;
 }
 
+function openLocal(): LocalDb {
+  const require = createRequire(path.join(process.cwd(), "package.json"));
+  const loaded = require("@electric-sql/" + "pglite") as { PGlite: new () => LocalDb };
+  return new loaded.PGlite();
+}
+
 async function startLocal() {
-  const db = new PGlite();
+  const db = openLocal();
   await applyMigrations(async (script) => {
     await db.exec(script);
   });
@@ -108,7 +110,7 @@ async function applyMigrations(run: (script: string) => Promise<void>) {
 }
 
 export async function createTestDatabase(): Promise<Database> {
-  const db = new PGlite();
+  const db = openLocal();
   await applyMigrations(async (script) => {
     await db.exec(script);
   });
