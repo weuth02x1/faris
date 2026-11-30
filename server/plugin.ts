@@ -1,12 +1,9 @@
-import os from "node:os";
-import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 import { getIdentity } from "../cursor/identity";
-import { employeeById } from "../src/directory";
 import { createApi, type Actor } from "./api";
 import { blockedPath, fetchSiteAllowed, header, jsonContentType, originAllowed, readBody } from "./guard";
-import { clearSessionCookie, cookieValue, issueSession, readSession, sessionCookie } from "./session";
+import { clearSessionCookie, cookieValue, sessionCookie } from "./session";
 
 function secureRequest(req: IncomingMessage) {
   const proto = header(req.headers, "x-forwarded-proto").split(",")[0].trim();
@@ -24,8 +21,7 @@ function send(res: ServerResponse, status: number, body: unknown, cookie?: strin
 }
 
 export function handoverApi(): Plugin {
-  const production = createApi(path.join(os.tmpdir(), "faris", "handover-production.json"));
-  const preview = createApi(path.join(os.tmpdir(), "faris", "handover-preview.json"));
+  const api = createApi();
   const attach = (middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
     middlewares.use((req, res, next) => {
       void handle(req, res, next);
@@ -73,35 +69,40 @@ export function handoverApi(): Plugin {
       }
 
       const identity = await getIdentity(req);
-      if (!identity.verified || identity.kind !== "person" || !identity.emailVerified) {
+      if (!identity.verified || identity.kind !== "person" || !identity.emailVerified || !identity.email || !identity.sub) {
         send(res, 401, { error: "لازم تسجيل الدخول." });
         return;
       }
       const pathname = url.split("?")[0];
       const secure = secureRequest(req);
-      const api = identity.stage === "preview" ? preview : production;
-      let actor: Actor | null = null;
-      if (pathname !== "/api/login" && pathname !== "/api/logout") {
-        const employee = employeeById(readSession(cookieValue(header(req.headers, "cookie"))));
-        if (!employee) {
-          send(res, 401, { error: "سجل الدخول." });
+      const viewer: Actor = {
+        sub: identity.sub,
+        email: identity.email,
+        name: identity.name,
+        emailVerified: true,
+      };
+      const sessionId = cookieValue(header(req.headers, "cookie"));
+      if (req.method === "POST" && pathname === "/api/login") {
+        const result = await api.login(viewer, body);
+        send(res, result.status, result.body, result.sessionId ? sessionCookie(result.sessionId, secure) : undefined);
+        return;
+      }
+      if (req.method === "POST" && pathname === "/api/logout") {
+        await api.logout(viewer, sessionId);
+        send(res, 200, { ok: true }, clearSessionCookie(secure));
+        return;
+      }
+      const staff = await api.sessionActor(viewer, sessionId);
+      if (!staff) {
+        if (req.method === "GET" && pathname === "/api/me") {
+          send(res, 200, { name: identity.name, email: identity.email, title: "", hr: false, employee: false });
           return;
         }
-        actor = {
-          sub: `staff:${employee.id}`,
-          email: employee.email,
-          name: employee.name,
-          emailVerified: true,
-        };
+        send(res, 401, { error: "سجل الدخول." });
+        return;
       }
-      const result = await api.dispatch(req.method ?? "GET", url, body, actor);
-      const sessionId = "sessionEmployeeId" in result ? result.sessionEmployeeId : undefined;
-      const cookie = sessionId
-        ? sessionCookie(issueSession(sessionId), secure)
-        : "clearSession" in result && result.clearSession
-          ? clearSessionCookie(secure)
-          : undefined;
-      send(res, result.status, result.body, cookie);
+      const result = await api.dispatch(req.method ?? "GET", url, body, staff);
+      send(res, result.status, result.body);
     } catch (error) {
       const tooLarge = error instanceof Error && error.message === "too-large";
       if (!res.headersSent) send(res, tooLarge ? 413 : 500, { error: tooLarge ? "الطلب أكبر من اللازم." : "تعذر التنفيذ." });

@@ -121,6 +121,7 @@ function speechCtor(): (new () => Recog) | null {
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
+  const [accountEmail, setAccountEmail] = useState("");
   const [ready, setReady] = useState(false);
   const path = usePath();
 
@@ -132,14 +133,15 @@ export function App() {
           return;
         }
         const body = (await response.json()) as Me;
+        setAccountEmail(body.email ?? "");
         setMe(body.employee ? body : null);
       })
       .catch(() => setMe(null))
       .finally(() => setReady(true));
   }, []);
 
-  if (!ready) return <LoginScreen mode="loading" />;
-  if (!me) return <LoginScreen mode="form" onSuccess={setMe} />;
+  if (!ready) return <LoginScreen mode="loading" email="" />;
+  if (!me) return <LoginScreen mode="form" email={accountEmail} onSuccess={setMe} />;
   if (path.startsWith("/approve/")) return <ApprovePage token={decodeURIComponent(path.split("/")[2] ?? "")} />;
   if (path === "/hr") return <HrPage />;
   if (path === "/mail") return <MailPage />;
@@ -147,9 +149,7 @@ export function App() {
   return <ChatApp me={me} onLogout={() => setMe(null)} />;
 }
 
-function LoginScreen({ mode, onSuccess }: { mode: "loading" | "form"; onSuccess?: (me: Me) => void }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+function LoginScreen({ mode, email, onSuccess }: { mode: "loading" | "form"; email: string; onSuccess?: (me: Me) => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -161,7 +161,7 @@ function LoginScreen({ mode, onSuccess }: { mode: "loading" | "form"; onSuccess?
       const response = await fetch("/api/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
@@ -181,34 +181,14 @@ function LoginScreen({ mode, onSuccess }: { mode: "loading" | "form"; onSuccess?
           <Mark className="mark" />
           <p className="login-brand">مجموعة الفارس</p>
           <h1>دخول الموظفين</h1>
-          <p className="example">الموقع خاص بالشركة. ادخل بإيميل الموظف وكلمة مرور الشركة.</p>
+          <p className="example">الموظفون والطلبات والرسائل تنحفظ في قاعدة التسليم. الدخول يكون بإيميل حسابك إذا كان من موظفي الشركة.</p>
           {mode === "loading" ? (
             <p className="example">نتحقق من الجلسة.</p>
           ) : (
             <>
-              <label>
-                الإيميل
-                <input
-                  type="email"
-                  autoComplete="username"
-                  value={email}
-                  required
-                  onChange={(event) => setEmail(event.target.value)}
-                />
-              </label>
-              <label>
-                كلمة المرور
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  required
-                  minLength={8}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
+              <p className="login-mail">{email || "ما فيه حساب موثّق."}</p>
               {error && <p className="warn">{error}</p>}
-              <button className="solid" type="submit" disabled={busy}>
+              <button className="solid" type="submit" disabled={busy || !email}>
                 {busy ? "ندخل..." : "دخول"}
               </button>
             </>

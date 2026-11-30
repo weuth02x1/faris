@@ -1,4 +1,4 @@
-import { companyDomain, employeeById, employees, hrEmployees, type Employee } from "./directory";
+import { companyDomain, employees, type Employee } from "./directory";
 
 export type RequestStatus = "awaiting_assignee" | "rejected" | "awaiting_hr" | "returned" | "issued";
 
@@ -48,8 +48,9 @@ export function companyEmail(email: string) {
 export function checkLeave(
   input: LeaveInput,
   requester: { id: string; email: string },
+  people: Employee[] = employees,
 ): { assignee: Employee } | { error: string } {
-  const assignee = employeeById(input.recipientId);
+  const assignee = people.find((person) => person.id === input.recipientId) ?? null;
   if (!assignee) return { error: "الموظف مو موجود في دليل الشركة." };
   if (assignee.id === requester.id || sameEmail(assignee.email, requester.email)) {
     return { error: "المهام تنسند لموظف ثاني." };
@@ -65,9 +66,9 @@ export function sameEmail(left: string, right: string) {
   return left.toLowerCase() === right.toLowerCase();
 }
 
-export function requesterOf(request: LeaveRequest): Employee {
+export function requesterOf(request: LeaveRequest, people: Employee[] = employees): Employee {
   return (
-    employeeById(request.requesterId) ?? {
+    people.find((person) => person.id === request.requesterId) ?? {
       id: request.requesterId,
       name: request.requesterName,
       email: request.requesterEmail,
@@ -96,9 +97,9 @@ export function assigneeLetter(request: LeaveRequest, assignee: Employee, reques
   ].join("\n");
 }
 
-export function decisionMails(request: LeaveRequest, now: string, mailId: () => string): Mail[] {
-  const assignee = employeeById(request.assigneeId);
-  const requester = requesterOf(request);
+export function decisionMails(request: LeaveRequest, now: string, mailId: () => string, people: Employee[] = employees): Mail[] {
+  const assignee = people.find((person) => person.id === request.assigneeId) ?? null;
+  const requester = requesterOf(request, people);
   if (!assignee) return [];
   if (request.status === "rejected") {
     return [
@@ -132,7 +133,7 @@ export function decisionMails(request: LeaveRequest, now: string, mailId: () => 
         href: null,
         createdAt: now,
       },
-      ...hrEmployees().map((person) => ({
+      ...people.filter((person) => person.hr).map((person) => ({
         id: mailId(),
         requestId: request.id,
         to: person.email,
@@ -147,13 +148,13 @@ export function decisionMails(request: LeaveRequest, now: string, mailId: () => 
   return [];
 }
 
-export function issueMails(request: LeaveRequest, now: string, mailId: () => string): Mail[] {
-  const assignee = employeeById(request.assigneeId);
-  const requester = requesterOf(request);
+export function issueMails(request: LeaveRequest, now: string, mailId: () => string, people: Employee[] = employees): Mail[] {
+  const assignee = people.find((person) => person.id === request.assigneeId) ?? null;
+  const requester = requesterOf(request, people);
   if (!assignee) return [];
-  const manager = employeeById(requester.managerId);
-  const people = [requester, assignee, manager].filter((person): person is Employee => Boolean(person));
-  const unique = [...new Map(people.map((person) => [person.email, person])).values()];
+  const manager = people.find((person) => person.id === requester.managerId) ?? null;
+  const recipients = [requester, assignee, manager].filter((person): person is Employee => Boolean(person));
+  const unique = [...new Map(recipients.map((person) => [person.email, person])).values()];
   const body = [
     `صدر نموذج إجازة ${requester.name}.`,
     `من ${request.start} إلى ${request.end}.`,

@@ -1,20 +1,10 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createApi, type Actor } from "./api";
+import { createTestDatabase } from "./db";
 
-const files: string[] = [];
-
-function api() {
-  const file = path.join(os.tmpdir(), `faris-${Date.now()}-${Math.random().toString(16).slice(2)}.json`);
-  files.push(file);
-  return createApi(file);
+async function api() {
+  return createApi(await createTestDatabase());
 }
-
-afterEach(() => {
-  for (const file of files.splice(0)) fs.rmSync(file, { force: true });
-});
 
 const shahad: Actor = { sub: "user:shahad", email: "shahad@alfarisgrp.com", name: "شهد", emailVerified: true };
 const noura: Actor = { sub: "user:noura", email: "noura@alfarisgrp.com", name: "نورة", emailVerified: true };
@@ -38,7 +28,7 @@ function tokenFrom(letters: { href: string | null }[]) {
 
 describe("handover api", () => {
   it("refuses every route without a signed-in person", async () => {
-    const { dispatch } = api();
+    const { dispatch } = await api();
     expect((await dispatch("POST", "/api/requests", leave)).status).toBe(401);
     expect((await dispatch("GET", "/api/mail")).status).toBe(401);
     expect((await dispatch("POST", "/api/approve/abc", { decision: "approve" })).status).toBe(401);
@@ -47,7 +37,7 @@ describe("handover api", () => {
   });
 
   it("keeps the approval link with the people on the request", async () => {
-    const { dispatch } = api();
+    const { dispatch } = await api();
     const created = await dispatch("POST", "/api/requests", leave, shahad);
     expect(created.status).toBe(201);
     const request = (created.body as { request: { id: string; requesterEmail: string } }).request;
@@ -93,7 +83,7 @@ describe("handover api", () => {
   });
 
   it("returns a rejection to the requester and keeps the form unissued", async () => {
-    const { dispatch } = api();
+    const { dispatch } = await api();
     const created = await dispatch("POST", "/api/requests", leave, shahad);
     const request = (created.body as { request: { id: string } }).request;
     const token = tokenFrom((await dispatch("GET", "/api/mail", undefined, noura)).body as { href: string | null }[]);
@@ -107,20 +97,22 @@ describe("handover api", () => {
     expect(letters.some((letter) => letter.body.includes("عندي تسليم ثاني"))).toBe(true);
   });
 
-  it("logs in a company employee and rejects a bad password", async () => {
-    const { dispatch } = api();
-    delete process.env.CURSOR_APP_ID;
-    delete process.env.FARIS_STAFF_PASSWORD;
-    const bad = await dispatch("POST", "/api/login", { email: "shahad@alfarisgrp.com", password: "short" });
-    expect(bad.status).toBe(401);
-    const ok = await dispatch("POST", "/api/login", { email: "shahad@alfarisgrp.com", password: "local-pass" });
+  it("signs in only the verified company account and ends the session on logout", async () => {
+    const app = await api();
+    const other = await app.login(shahad, { email: "noura@alfarisgrp.com" });
+    expect(other.status).toBe(403);
+    const ok = await app.login(shahad, { email: "shahad@alfarisgrp.com" });
     expect(ok.status).toBe(200);
     expect(ok.body).toMatchObject({ employee: true, email: "shahad@alfarisgrp.com" });
-    expect(ok).not.toHaveProperty("token");
+    const sessionId = ok.sessionId ?? "";
+    expect(await app.sessionActor(noura, sessionId)).toBeNull();
+    expect((await app.sessionActor(shahad, sessionId))?.email).toBe("shahad@alfarisgrp.com");
+    await app.logout(shahad, sessionId);
+    expect(await app.sessionActor(shahad, sessionId)).toBeNull();
   });
 
   it("refuses an assignee outside the company directory", async () => {
-    const { dispatch } = api();
+    const { dispatch } = await api();
     const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" }, shahad);
     expect(result.status).toBe(400);
     expect((await dispatch("POST", "/api/requests", leave, stranger)).status).toBe(403);

@@ -12,4 +12,6 @@ export default defineConfig({
     fs: { deny: ["data", "data/**", "**/*handover*.json"] },
   },
   preview: { host: "0.0.0.0", port: 4471, strictPort: true, cors: false },
+  ssr: { external: ["pg", "@electric-sql/pglite"] },
+  optimizeDeps: { exclude: ["pg", "@electric-sql/pglite"] },
 });

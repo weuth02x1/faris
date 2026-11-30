@@ -35,6 +35,7 @@ type Letter = {
   body: string;
   href: string | null;
   createdAt: string;
+  delivery?: string;
 };
 
 function Shell({ children }: { children: ReactNode }) {
@@ -100,6 +101,8 @@ export function MailPage() {
               <strong>{letter.subject}</strong>
               <span>إلى {letter.toName} · {letter.to}</span>
               <p>{letter.body}</p>
+              {letter.delivery === "sent" && <span>انرسلت للإيميل.</span>}
+              {letter.delivery === "failed" && <span>الإيميل ما وصل، والرسالة محفوظة هنا.</span>}
               {letter.href && <a href={letter.href}>فتح الرابط</a>}
             </article>
           ))}
