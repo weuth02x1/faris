@@ -139,10 +139,9 @@ export function createApi(database: Database = shared()) {
   }
 
   async function account(actor: Actor) {
-    const rows = actor.emailVerified
+    const rows = actor.emailVerified && companyEmail(actor.email)
       ? await database.query<Row>(
-          `select email, (password_hash is not null) as has_password from employees
-           where lower(email) = lower($1) or lower(coalesce(sign_in_email, '')) = lower($1)`,
+          "select email, (password_hash is not null) as has_password from employees where lower(email) = lower($1)",
           [actor.email],
         )
       : [];
@@ -165,18 +164,18 @@ export function createApi(database: Database = shared()) {
       return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
     }
     const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown }) : {};
-    const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+    const email = companyEmail(payload.email) ?? "";
     const password = typeof payload.password === "string" ? payload.password : "";
+    if (!companyEmail(actor.email) || !email) {
+      await noteFailure(actor, attempt, lockedUntil);
+      return { status: 403, body: { error: "الدخول يكون بإيميل حسابك إذا كان ضمن موظفي الشركة." } };
+    }
     const rows = await database.query<Row>(
-      `select id, name, email, title, hr, role, password_hash, sign_in_email from employees
-       where lower(email) = lower($1) or lower(coalesce(sign_in_email, '')) = lower($1)`,
+      "select id, name, email, title, hr, role, password_hash from employees where lower(email) = lower($1)",
       [actor.email],
     );
     const employee = rows[0];
-    const linked =
-      employee &&
-      (sameEmail(String(employee.email), email) || sameEmail(String(employee.sign_in_email ?? ""), email));
-    if (!linked) {
+    if (!employee || !sameEmail(String(employee.email), email)) {
       await noteFailure(actor, attempt, lockedUntil);
       return { status: 403, body: { error: "الدخول يكون بإيميل حسابك إذا كان ضمن موظفي الشركة." } };
     }
@@ -224,9 +223,9 @@ export function createApi(database: Database = shared()) {
 
   async function loginOpen(body?: unknown) {
     const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown }) : {};
-    const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+    const email = companyEmail(payload.email) ?? "";
     const password = typeof payload.password === "string" ? payload.password : "";
-    if (!email) return { status: 400, body: { error: "اكتبي إيميل الشركة." } };
+    if (!email) return { status: 403, body: { error: "هذا الحساب مو ضمن موظفي الشركة." } };
     const attemptKey = `open:${email}`;
     const attempt = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [attemptKey]);
     const lockedUntil = attempt[0]?.locked_until ? new Date(String(attempt[0].locked_until)) : null;
@@ -234,8 +233,7 @@ export function createApi(database: Database = shared()) {
       return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
     }
     const rows = await database.query<Row>(
-      `select id, name, email, title, hr, role, password_hash from employees
-       where lower(email) = lower($1) or lower(coalesce(sign_in_email, '')) = lower($1)`,
+      "select id, name, email, title, hr, role, password_hash from employees where lower(email) = lower($1)",
       [email],
     );
     const employee = rows[0];
@@ -301,16 +299,13 @@ export function createApi(database: Database = shared()) {
   async function sessionActor(actor: Actor, sessionId: string): Promise<Actor | null> {
     if (!actor?.emailVerified || !actor.sub || !sessionId) return null;
     const rows = await database.query<Row>(
-      `select e.id, e.name, e.email, e.sign_in_email from sessions s
+      `select e.id, e.name, e.email from sessions s
        join employees e on e.id = s.employee_id
        where s.id = $1 and s.viewer_sub = $2 and s.expires_at > now()`,
       [sessionId, actor.sub],
     );
     const row = rows[0];
-    const linked =
-      row &&
-      (sameEmail(String(row.email), actor.email) || sameEmail(String(row.sign_in_email ?? ""), actor.email));
-    if (!linked) return null;
+    if (!row || !companyEmail(actor.email) || !sameEmail(String(row.email), actor.email)) return null;
     return { sub: `staff:${row.id}`, email: String(row.email), name: String(row.name), emailVerified: true };
   }
 

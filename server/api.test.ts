@@ -122,21 +122,13 @@ describe("handover api", () => {
     expect(await app.account(shahad)).toMatchObject({ hasPassword: true });
   });
 
-  it("recognizes the signed-in company account when the mailbox is linked", async () => {
+  it("refuses a mailbox outside the company domain", async () => {
     const app = await api();
-    const cursor = { sub: "user:cursor-shahad", email: "shahad0x66@gmail.com", name: "شهد", emailVerified: true };
-    expect(await app.account(cursor)).toMatchObject({
-      registered: true,
-      hasPassword: false,
-      email: "shahad@alfarisgrp.com",
-    });
-    expect(await app.account(stranger)).toMatchObject({ registered: false });
-    const ok = await app.login(cursor, { email: "shahad@alfarisgrp.com", password: "shahad-pass-1" });
-    expect(ok.status).toBe(200);
-    expect(ok.body).toMatchObject({ employee: true, email: "shahad@alfarisgrp.com", name: "شهد" });
-    expect(JSON.stringify(ok.body)).not.toContain("gmail.com");
-    expect((await app.sessionActor(cursor, ok.sessionId ?? ""))?.email).toBe("shahad@alfarisgrp.com");
-    expect((await app.login(cursor, { email: "noura@alfarisgrp.com", password: "shahad-pass-1" })).status).toBe(403);
+    const outside = { sub: "user:outside", email: "person@example.net", name: "شخص", emailVerified: true };
+    expect(await app.account(outside)).toMatchObject({ registered: false });
+    expect((await app.login(outside, { email: "shahad@alfarisgrp.com", password: "shahad-pass-1" })).status).toBe(403);
+    expect((await app.loginOpen({ email: "person@example.net", password: "shahad-pass-1" })).status).toBe(403);
+    expect(await app.sessionActor(outside, "missing")).toBeNull();
   });
 
   it("lets a company email set a password when the page has no signed-in viewer", async () => {
