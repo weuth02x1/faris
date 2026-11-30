@@ -151,6 +151,17 @@ export function handoverApi(): Plugin & {
 }
 
 export async function handleWeb(request: Request) {
+  try {
+    return await respond(request);
+  } catch {
+    return new Response(JSON.stringify({ error: "تعذر التنفيذ." }), {
+      status: 500,
+      headers: { "content-type": "application/json; charset=utf-8", "cache-control": "private, no-store" },
+    });
+  }
+}
+
+async function respond(request: Request) {
   const plugin = handoverApi();
   const url = new URL(request.url);
   const headers: Record<string, string> = {};

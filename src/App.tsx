@@ -163,6 +163,15 @@ export function App() {
   return <ChatApp me={me} onLogout={() => setMe(null)} />;
 }
 
+async function readBody(response: Response) {
+  const text = await response.text();
+  try {
+    return text ? (JSON.parse(text) as { error?: string }) : {};
+  } catch {
+    throw new Error("الخادم ما رد بشكل صحيح. حاولي مرة ثانية.");
+  }
+}
+
 function LoginScreen({
   mode,
   email,
@@ -201,7 +210,7 @@ function LoginScreen({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: companyEmail }),
       });
-      const body = await response.json();
+      const body = await readBody(response);
       if (!response.ok) throw new Error(body.error || "تعذر إرسال الرمز.");
       setCodeSent(true);
     } catch (reason) {
@@ -221,7 +230,7 @@ function LoginScreen({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: companyEmail, password, ...(code.length === 6 ? { code } : {}) }),
       });
-      const body = await response.json();
+      const body = await readBody(response);
       if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
       onSuccess?.(body as Me);
     } catch (reason) {

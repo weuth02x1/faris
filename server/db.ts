@@ -12,9 +12,29 @@ export type Database = {
 };
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
-const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "../migrations");
 let pool: pg.Pool | undefined;
 let local: Promise<PGlite> | undefined;
+
+function migrationsDir() {
+  // The published function is bundled as CommonJS, where import.meta.url is empty.
+  // Reading it at load time crashed every API route before a JSON reply could be sent.
+  let metaUrl = "";
+  try {
+    metaUrl = import.meta.url || "";
+  } catch {
+    metaUrl = "";
+  }
+  if (metaUrl) return path.join(path.dirname(fileURLToPath(metaUrl)), "../migrations");
+  return path.join(process.cwd(), "migrations");
+}
+
+function postgresPool() {
+  if (!pool) {
+    pool = new pg.Pool({ connectionString: databaseUrl, max: 5 });
+    pool.on("error", () => undefined);
+  }
+  return pool;
+}
 
 export async function sql<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   return shared().query<T>(text, params);
@@ -29,8 +49,7 @@ export function shared(): Database {
 
 async function queryShared<T>(text: string, params: unknown[] = []): Promise<T[]> {
   if (databaseUrl !== "") {
-    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    return (await pool.query(text, params)).rows as T[];
+    return (await postgresPool().query(text, params)).rows as T[];
   }
   const db = await localDatabase();
   return (await db.query<T>(text, params)).rows;
@@ -38,8 +57,7 @@ async function queryShared<T>(text: string, params: unknown[] = []): Promise<T[]
 
 async function transactionShared<T>(fn: (query: Query) => Promise<T>): Promise<T> {
   if (databaseUrl !== "") {
-    pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    const client = await pool.connect();
+    const client = await postgresPool().connect();
     const query: Query = async <T>(text: string, params: unknown[] = []) => (await client.query(text, params)).rows as T[];
     try {
       await client.query("begin");
@@ -83,9 +101,9 @@ async function startLocal() {
 }
 
 async function applyMigrations(run: (script: string) => Promise<void>) {
-  const files = (await readdir(migrationsDir).catch(() => [])).filter((file) => file.endsWith(".sql")).sort();
+  const files = (await readdir(migrationsDir()).catch(() => [])).filter((file) => file.endsWith(".sql")).sort();
   for (const file of files) {
-    await run(await readFile(path.join(migrationsDir, file), "utf8"));
+    await run(await readFile(path.join(migrationsDir(), file), "utf8"));
   }
 }
 
