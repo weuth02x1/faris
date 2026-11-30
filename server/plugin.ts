@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Readable } from "node:stream";
 import type { Plugin } from "vite";
 import { getIdentity } from "../cursor/identity";
 import { createApi, type Actor } from "./api";
@@ -20,7 +21,9 @@ function send(res: ServerResponse, status: number, body: unknown, secure: boolea
   res.end(JSON.stringify(body));
 }
 
-export function handoverApi(): Plugin {
+export function handoverApi(): Plugin & {
+  handle: (req: IncomingMessage, res: ServerResponse, next: () => void) => Promise<void>;
+} {
   const api = createApi();
   const attach = (middlewares: { use: (handler: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
     middlewares.use((req, res, next) => {
@@ -71,18 +74,36 @@ export function handoverApi(): Plugin {
       }
 
       const identity = await getIdentity(req);
-      if (!identity.verified || identity.kind !== "person" || !identity.emailVerified || !identity.email || !identity.sub) {
-        send(res, 401, { error: "لازم تسجيل الدخول." }, secure);
+      const pathname = url.split("?")[0];
+      const sessionId = cookieValue(header(req.headers, "cookie"));
+      const viewer: Actor | null =
+        identity.verified && identity.kind === "person" && identity.emailVerified && identity.email && identity.sub
+          ? { sub: identity.sub, email: identity.email, name: identity.name, emailVerified: true }
+          : null;
+      if (!viewer) {
+        if (req.method === "POST" && pathname === "/api/login") {
+          const result = await api.loginOpen(body);
+          send(res, result.status, result.body, secure, result.sessionId ? sessionCookie(result.sessionId, secure) : undefined);
+          return;
+        }
+        if (req.method === "POST" && pathname === "/api/logout") {
+          await api.logoutOpen(sessionId);
+          send(res, 200, { ok: true }, secure, clearSessionCookie(secure));
+          return;
+        }
+        const open = await api.openSession(sessionId);
+        if (!open) {
+          if (req.method === "GET" && pathname === "/api/me") {
+            send(res, 200, api.openAccount(), secure);
+            return;
+          }
+          send(res, 401, { error: "سجل الدخول." }, secure);
+          return;
+        }
+        const opened = await api.dispatch(req.method ?? "GET", url, body, open);
+        send(res, opened.status, opened.body, secure);
         return;
       }
-      const pathname = url.split("?")[0];
-      const viewer: Actor = {
-        sub: identity.sub,
-        email: identity.email,
-        name: identity.name,
-        emailVerified: true,
-      };
-      const sessionId = cookieValue(header(req.headers, "cookie"));
       if (req.method === "POST" && pathname === "/api/login") {
         const result = await api.login(viewer, body);
         send(res, result.status, result.body, secure, result.sessionId ? sessionCookie(result.sessionId, secure) : undefined);
@@ -112,6 +133,7 @@ export function handoverApi(): Plugin {
 
   return {
     name: "faris-handover",
+    handle,
     configureServer(server) {
       attach(server.middlewares);
     },
@@ -119,4 +141,48 @@ export function handoverApi(): Plugin {
       attach(server.middlewares);
     },
   };
+}
+
+export async function handleWeb(request: Request) {
+  const plugin = handoverApi();
+  const url = new URL(request.url);
+  const headers: Record<string, string> = {};
+  request.headers.forEach((value, key) => {
+    headers[key] = value;
+  });
+  const body = request.method === "POST" ? Buffer.from(await request.arrayBuffer()) : Buffer.alloc(0);
+  const req = Readable.from([body]) as IncomingMessage;
+  req.method = request.method;
+  req.url = `${url.pathname}${url.search}`;
+  req.headers = headers;
+  req.socket = { remoteAddress: "" } as IncomingMessage["socket"];
+  let status = 200;
+  let payload = "";
+  const responseHeaders = new Headers();
+  let handed = false;
+  const state = { statusCode: 200, headersSent: false };
+  const res = {
+    get statusCode() {
+      return state.statusCode;
+    },
+    set statusCode(value: number) {
+      state.statusCode = value;
+    },
+    get headersSent() {
+      return state.headersSent;
+    },
+    setHeader(name: string, value: string) {
+      responseHeaders.set(name, value);
+    },
+    end(chunk?: string) {
+      state.headersSent = true;
+      status = state.statusCode;
+      payload = chunk ?? "";
+    },
+  } as ServerResponse;
+  await plugin.handle(req, res, () => {
+    handed = true;
+  });
+  if (handed) return new Response("غير موجود", { status: 404 });
+  return new Response(payload, { status, headers: responseHeaders });
 }

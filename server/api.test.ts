@@ -3,6 +3,7 @@ import { emptyDraft } from "../src/dialogue";
 import { createApi, type Actor } from "./api";
 import { createTestDatabase } from "./db";
 import { groundedPhrase, ollamaBase } from "./ollama";
+import { handleWeb } from "./plugin";
 
 async function api() {
   return createApi(await createTestDatabase());
@@ -136,6 +137,22 @@ describe("handover api", () => {
     expect(JSON.stringify(ok.body)).not.toContain("gmail.com");
     expect((await app.sessionActor(cursor, ok.sessionId ?? ""))?.email).toBe("shahad@alfarisgrp.com");
     expect((await app.login(cursor, { email: "noura@alfarisgrp.com", password: "shahad-pass-1" })).status).toBe(403);
+  });
+
+  it("lets a company email set a password when the page has no signed-in viewer", async () => {
+    const app = await api();
+    expect(app.openAccount()).toMatchObject({ registered: true, employee: false });
+    const missing = await app.loginOpen({ email: "ghost@alfarisgrp.com", password: "shahad-pass-1" });
+    expect(missing.status).toBe(403);
+    const first = await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({ employee: true, name: "نورة" });
+    expect(await app.openSession(first.sessionId ?? "")).toMatchObject({ email: "noura@alfarisgrp.com" });
+    expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "wrong-pass-1" })).status).toBe(403);
+    expect((await app.loginOpen({ email: "noura@alfarisgrp.com", password: "noura-pass-1" })).status).toBe(200);
+    const page = await handleWeb(new Request("http://127.0.0.1:4471/api/me", { headers: { host: "127.0.0.1:4471" } }));
+    expect(page.status).toBe(200);
+    expect(await page.json()).toMatchObject({ registered: true, employee: false });
   });
 
   it("refuses an assignee outside the company directory", async () => {

@@ -210,11 +210,92 @@ export function createApi(database: Database = shared()) {
     };
   }
 
+  function openAccount() {
+    return {
+      name: "",
+      email: "",
+      title: "",
+      hr: false,
+      employee: false,
+      registered: true,
+      hasPassword: false,
+    };
+  }
+
+  async function loginOpen(body?: unknown) {
+    const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown }) : {};
+    const email = typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "";
+    const password = typeof payload.password === "string" ? payload.password : "";
+    if (!email) return { status: 400, body: { error: "اكتبي إيميل الشركة." } };
+    const attemptKey = `open:${email}`;
+    const attempt = await database.query<Row>("select failures, locked_until from login_attempts where viewer_sub = $1", [attemptKey]);
+    const lockedUntil = attempt[0]?.locked_until ? new Date(String(attempt[0].locked_until)) : null;
+    if (lockedUntil && lockedUntil.getTime() > Date.now() && Number(attempt[0]?.failures ?? 0) >= 8) {
+      return { status: 429, body: { error: "محاولات كثيرة. جرّب بعد قليل." } };
+    }
+    const rows = await database.query<Row>(
+      `select id, name, email, title, hr, role, password_hash from employees
+       where lower(email) = lower($1) or lower(coalesce(sign_in_email, '')) = lower($1)`,
+      [email],
+    );
+    const employee = rows[0];
+    if (!employee || !sameEmail(String(employee.email), email)) {
+      await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
+      return { status: 403, body: { error: "هذا الحساب مو ضمن موظفي الشركة." } };
+    }
+    if (password.length < 8 || password.length > 200) {
+      return { status: 400, body: { error: "كلمة المرور ٨ أحرف على الأقل." } };
+    }
+    const stored = typeof employee.password_hash === "string" ? employee.password_hash : "";
+    if (!stored) {
+      await database.query("update employees set password_hash = $2 where id = $1 and password_hash is null", [employee.id, await hashPassword(password)]);
+    } else if (!(await verifyPassword(password, stored))) {
+      await noteFailure({ sub: attemptKey, email, name: "", emailVerified: true }, attempt, lockedUntil);
+      return { status: 403, body: { error: "الإيميل أو كلمة المرور غير صحيحة." } };
+    }
+    await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
+    const sessionId = randomBytes(32).toString("base64url");
+    await database.query(
+      "insert into sessions (id, employee_id, viewer_sub, expires_at) values ($1,$2,$3, now() + interval '12 hours')",
+      [sessionId, employee.id, `public:${employee.id}`],
+    );
+    return {
+      status: 200,
+      body: {
+        name: String(employee.name),
+        email: String(employee.email),
+        title: String(employee.title),
+        hr: employee.hr === true,
+        employee: true,
+        role: roleOf(employee.role),
+      },
+      sessionId,
+    };
+  }
+
   async function logout(actor: Actor, sessionId: string) {
     if (actor?.sub && sessionId) {
       await database.query("delete from sessions where id = $1 and viewer_sub = $2", [sessionId, actor.sub]);
     }
     return { status: 200, body: { ok: true } };
+  }
+
+  async function logoutOpen(sessionId: string) {
+    if (sessionId) await database.query("delete from sessions where id = $1 and viewer_sub like 'public:%'", [sessionId]);
+    return { status: 200, body: { ok: true } };
+  }
+
+  async function openSession(sessionId: string): Promise<Actor | null> {
+    if (!sessionId) return null;
+    const rows = await database.query<Row>(
+      `select e.id, e.name, e.email from sessions s
+       join employees e on e.id = s.employee_id
+       where s.id = $1 and s.viewer_sub = ('public:' || e.id) and s.expires_at > now()`,
+      [sessionId],
+    );
+    const row = rows[0];
+    if (!row) return null;
+    return { sub: `staff:${row.id}`, email: String(row.email), name: String(row.name), emailVerified: true };
   }
 
   async function sessionActor(actor: Actor, sessionId: string): Promise<Actor | null> {
@@ -561,5 +642,5 @@ export function createApi(database: Database = shared()) {
     return { status: 404, body: { error: "غير موجود." } };
   }
 
-  return { dispatch, login, logout, sessionActor, account };
+  return { dispatch, login, loginOpen, logout, logoutOpen, sessionActor, openSession, account, openAccount };
 }
