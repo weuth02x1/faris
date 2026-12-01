@@ -1,6 +1,6 @@
 import { knownEmails } from "../src/handover";
 
-const model = () => process.env.OLLAMA_MODEL || "qwen3:14b";
+const model = () => process.env.OLLAMA_MODEL || "qwen3.5:4b";
 
 function loopback(hostname: string) {
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
