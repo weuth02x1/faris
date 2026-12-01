@@ -122,6 +122,7 @@ export function socialReply(text: string) {
   if (looksLikeRequest(text) || findIntent(text)) return null;
   if (/(دوام|راتب|سياسه|ملف|اجاز)/.test(folded)) return null;
   if (/(ترد+|تكرر)/.test(folded)) return "آسف، كنت أكرر كلامك. قولي وش تبين وأرد عليك.";
+  if (folded.length <= 24 && /(غبي|ما تفهم|غلط)/.test(folded)) return "تمام. اكتبي السؤال وأبحث عنه.";
   if (/سلام/.test(folded)) return "وعليكم السلام ورحمة الله وبركاته.";
   if (/^(الو+|الوه|هلو+)(\s|$)/.test(folded)) return "هلا، تفضل.";
   if (/^(شفيك|وش فيك|وشبك|وش بك)/.test(folded)) return "بخير، الحمد لله. قولي وش تبين.";

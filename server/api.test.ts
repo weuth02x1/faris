@@ -281,6 +281,12 @@ describe("handover api", () => {
     const unknown = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش لون المبنى؟" }, admin);
     expect((unknown.body as { say: string }).say).toContain("ما لقيت");
 
+    const founder = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "مين أسسها" }, admin);
+    expect((founder.body as { say: string }).say).toContain("سعيد بن علي الهاجري");
+    expect((founder.body as { say: string }).say).not.toContain("الدليل");
+    const correction = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "يا غبي سعيد الهاجري أسسها" }, admin);
+    expect((correction.body as { say: string }).say).toContain("مؤسس");
+    expect((correction.body as { say: string }).say).not.toContain("لست");
     const name = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش اسمك" }, admin);
     expect((name.body as { say: string }).say).toContain("فارس");
     expect((name.body as { say: string }).say).not.toContain("ما لقيت");

@@ -17,7 +17,8 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { companyReply, converse, ollamaStatus } from "./ollama";
+import { companyReply, ollamaStatus } from "./ollama";
+import { searchQuery, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
 
@@ -108,7 +109,7 @@ export function createApi(
       await database.query(
         `insert into company_files (id, name, body, uploaded_by)
          values ($1,$2,$3,null)
-         on conflict (id) do nothing`,
+         on conflict (id) do update set name = excluded.name, body = excluded.body`,
         [file.id, file.name, file.body],
       );
     }
@@ -723,18 +724,24 @@ export function createApi(
         const rows = await database.query<Row>("select name, body from company_files order by created_at limit 40");
         const files = rows.map((row) => ({ name: String(row.name), body: String(row.body) }));
         const found = answerFromFiles(message, files);
-        if (!found) return { status: 200, body: { draft, say: "ما لقيت هذا في ملفات الشركة.", ready: false, choices: [], engine: "files" } };
-        const polished = await companyReply(message, found.body);
-        const say = polished ?? `من «${found.name}»: ${found.body}`;
-        return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
+        if (found) {
+          const polished = await companyReply(message, found.body);
+          const say = polished ?? `من «${found.name}»: ${found.body}`;
+          return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
+        }
       }
       const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
       const result = turn(draft, message, people);
       if (!started && !result.draft.intent) {
-        const roster = people.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
-        const spoken = await converse(message, roster);
-        const say = spoken ?? "ما قدرت أفهم الطلب. اكتب نوعه: إجازة، استقالة، نقل، إخلاء طرف، انتهاء عقد، أو هوية.";
-        return { status: 200, body: { draft: result.draft, say, ready: false, choices: [], engine: spoken ? "ollama" : "rules" } };
+        const hits = await webSearch(searchQuery(message));
+        if (hits.length) {
+          const excerpt = hits.map((hit) => `${hit.title}: ${hit.snippet}`).join("\n");
+          const polished = await companyReply(message, excerpt);
+          const lead = hits[0].snippet.slice(0, 280);
+          const say = polished && !polished.includes("ما لقيت") ? polished : `${lead} — ${hits[0].title}`;
+          return { status: 200, body: { draft, say, ready: false, choices: [], engine: "search" } };
+        }
+        return { status: 200, body: { draft, say: "ما لقيت جواب واضح.", ready: false, choices: [], engine: "search" } };
       }
       return { status: 200, body: { ...result, engine: "rules" } };
     }
