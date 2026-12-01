@@ -8,8 +8,8 @@
   --chip: #15161f;
   --chip2: #1e2030;
   --line: rgba(255, 255, 255, 0.1);
-  --head: "GE SS TV", "Cairo", sans-serif;
-  font-family: "Cairo", system-ui, sans-serif;
+  --head: "Times New Roman", Times, serif;
+  font-family: "Times New Roman", Times, serif;
   color: var(--ink);
   background: var(--bg);
   line-height: 1.7;
