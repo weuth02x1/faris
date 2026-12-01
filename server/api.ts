@@ -14,6 +14,7 @@ import {
 import { canManageFiles, canManagePeople, companyEmail, roleOf } from "./access";
 import { type Database, shared } from "./db";
 import { answerFromFiles, policyQuestion } from "./knowledge";
+import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
 import { companyReply, ollamaStatus, phraseReply } from "./ollama";
 import { hashPassword, verifyPassword } from "./passwords";
@@ -366,10 +367,21 @@ export function createApi(
         return { status: 409, body: { error: "الحساب موجود مسبقاً." } };
       }
     }
-    const code = nextCode();
-    if (!/^\d{6}$/.test(code)) return { status: 500, body: { error: "تعذر إرسال الرمز." } };
     const codeId = id();
     await database.query("delete from email_codes where lower(email) = lower($1) or created_at < now() - interval '1 day'", [email]);
+    if (handoverOtpEnabled()) {
+      await database.query(
+        "insert into email_codes (id, email, code_hash, expires_at) values ($1,$2,'handover', now() + interval '10 minutes')",
+        [codeId, email],
+      );
+      if (!(await sendHandoverCode(email))) {
+        await database.query("delete from email_codes where id = $1", [codeId]);
+        return { status: 503, body: { error: "تعذر إرسال الرمز الآن." } };
+      }
+      return { status: 200, body: { ok: true } };
+    }
+    const code = nextCode();
+    if (!/^\d{6}$/.test(code)) return { status: 500, body: { error: "تعذر إرسال الرمز." } };
     await database.query(
       "insert into email_codes (id, email, code_hash, expires_at) values ($1,$2,$3, now() + interval '10 minutes')",
       [codeId, email, await hashPassword(code)],
@@ -401,6 +413,14 @@ export function createApi(
     );
     const row = rows[0];
     if (!row || typeof row.code_hash !== "string") return "bad" as const;
+    if (row.code_hash === "handover") {
+      if (!(await verifyHandoverCode(email, code))) {
+        if (Number(row.attempts) >= 5) await database.query("update email_codes set used_at = now() where id = $1", [row.id]);
+        return "bad" as const;
+      }
+      const used = await database.query<Row>("update email_codes set used_at = now() where id = $1 and used_at is null returning id", [row.id]);
+      return used.length > 0 ? ("ok" as const) : ("bad" as const);
+    }
     if (await verifyPassword(code, row.code_hash)) {
       const used = await database.query<Row>("update email_codes set used_at = now() where id = $1 and used_at is null returning id", [row.id]);
       return used.length > 0 ? ("ok" as const) : ("bad" as const);
