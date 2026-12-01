@@ -70,8 +70,23 @@ export function searchQuery(message: string) {
   const folded = fold(message);
   const aboutCompany = /(اسسها|شركاتنا|رئيسها|موقعكم|عندنا|المجموعه|الشركه)/.test(folded);
   if (aboutCompany && !/الفارس|alfaris/i.test(message)) return `${message} مجموعة الفارس`;
-  const trimmed = message.trim().replace(/^(?:مين|من|وش|ايش|كيف|متى|وين|هل|ليش|كم)\s+/, "");
-  return (trimmed || message).trim().slice(0, 180);
+  const chatter = new Set(["روعه", "حلو", "تمام", "تعرف", "تعرفين", "مين", "من", "هو", "هي", "وش", "ايش", "كيف", "متى", "وين", "هل", "ليش", "كم", "يا", "قلي", "قولي", "تبي", "ابغى", "ابي", "اللي", "هذا", "هذه"]);
+  const kept = message
+    .trim()
+    .split(/\s+/)
+    .filter((word) => {
+      const bare = fold(word);
+      return bare.length >= 2 && !chatter.has(bare);
+    });
+  return kept.join(" ").slice(0, 180);
+}
+
+export function cleanNote(text: string) {
+  return text
+    .replace(/\(تلفظ[^)]*\)/g, " ")
+    .replace(/\/[^\s/]{1,48}\//g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 const attributes = new Set(["مؤسس", "مؤسسه", "عاصمه", "عاصمتها", "رئيس", "سكان", "سعر", "عدد", "تاريخ", "اسس", "اسسها"].map(fold));
@@ -94,7 +109,7 @@ export function focusSnippet(question: string, extract: string) {
     .map((clause) => clause.trim())
     .filter((clause) => clause.length >= 8);
   const hit = stems.length ? clauses.find((clause) => stems.some((stem) => fold(clause).includes(stem))) : undefined;
-  const text = (hit || extract).replace(/\s+/g, " ").trim();
+  const text = cleanNote(hit || extract);
   if (text.length <= 280) return text;
   const cut = text.slice(0, 280);
   const end = Math.max(cut.lastIndexOf("،"), cut.lastIndexOf("."), cut.lastIndexOf(" "));

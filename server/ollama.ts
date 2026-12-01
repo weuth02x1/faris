@@ -163,6 +163,18 @@ export async function converse(message: string, roster: string) {
   return phrase;
 }
 
+export async function answer(question: string, notes: string) {
+  const content = await chat(
+    "أنت فارس، مساعد ذكي. جاوب الموظف بجواب طبيعي واحد، جملة أو جملتين بالعربي. إذا ملاحظات البحث تناسب السؤال استخدمها. إذا كانت فاضية أو عن موضوع ثاني أو مجرد نطق، جاوب من معرفتك. لا تعِد السؤال ولا تنسخ رموز النطق. لا تقل ما لقيت إذا تعرف الجواب. إذا السؤال من غير اسم، اسأل مين يقصده.",
+    notes ? `السؤال:\n${question}\n\nملاحظات البحث:\n${notes}` : `السؤال:\n${question}`,
+    45000,
+  );
+  if (content == null) return null;
+  const phrase = acceptPhrase(content);
+  if (!phrase || isEcho(phrase, question)) return null;
+  return phrase;
+}
+
 export async function speak(question: string, notes: string) {
   const content = await chat(
     "أنت فارس، مساعد ذكي ترد كأنك تكلم الموظف. اكتب جوابًا طبيعيًا واحدًا، جملة أو جملتين بالعربي، من الملاحظات فقط. لا تعِد السؤال ولا تذكر إنك تبحث. لا تتكلم عن مجموعة الفارس إلا إذا السؤال عنها. إذا الملاحظات ما تجاوب قل: ما لقيت جواب واضح.",
