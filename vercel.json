@@ -5,6 +5,7 @@
   "rewrites": [{ "source": "/((?!api/).*)", "destination": "/index.html" }],
   "functions": {
     "api/**/*.js": {
+      "maxDuration": 60,
       "excludeFiles": "{node_modules/@electric-sql/**,node_modules/vite/**}"
     }
   }

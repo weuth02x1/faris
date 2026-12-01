@@ -360,11 +360,20 @@ describe("handover api", () => {
 
   it("keeps Ollama on the machine and ignores a public address", () => {
     const previous = process.env.OLLAMA_HOST;
+    const previousToken = process.env.OLLAMA_TOKEN;
     process.env.OLLAMA_HOST = "http://203.0.113.10:11434";
+    process.env.OLLAMA_TOKEN = "secret";
     expect(ollamaBase()).toBeNull();
+    process.env.OLLAMA_HOST = "https://ollama.example.com";
+    delete process.env.OLLAMA_TOKEN;
+    expect(ollamaBase()).toBeNull();
+    process.env.OLLAMA_TOKEN = "secret";
+    expect(ollamaBase()).toBe("https://ollama.example.com");
     process.env.OLLAMA_HOST = "http://127.0.0.1:11434";
     expect(ollamaBase()).toBe("http://127.0.0.1:11434");
     process.env.OLLAMA_HOST = previous;
+    if (previousToken === undefined) delete process.env.OLLAMA_TOKEN;
+    else process.env.OLLAMA_TOKEN = previousToken;
     const excerpt = "الدوام من الأحد إلى الخميس.";
     expect(groundedPhrase("الدوام من الأحد إلى الخميس حسب الملف.", excerpt)).toContain("الأحد");
     expect(groundedPhrase("تواصل مع thief@evil.example للمزيد.", excerpt)).toBeNull();

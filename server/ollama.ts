@@ -2,6 +2,10 @@ import { knownEmails } from "../src/handover";
 
 const model = () => process.env.OLLAMA_MODEL || "qwen3:8b";
 
+function loopback(hostname: string) {
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
+}
+
 export function ollamaBase() {
   const raw = process.env.OLLAMA_HOST?.trim() || "http://127.0.0.1:11434";
   let url: URL;
@@ -10,9 +14,22 @@ export function ollamaBase() {
   } catch {
     return null;
   }
-  if (url.protocol !== "http:" || url.username || url.password) return null;
-  if (url.hostname !== "127.0.0.1" && url.hostname !== "localhost" && url.hostname !== "::1") return null;
-  return url.origin;
+  if (url.username || url.password) return null;
+  if (url.protocol === "http:" && loopback(url.hostname)) return url.origin;
+  const token = process.env.OLLAMA_TOKEN?.trim() ?? "";
+  const namedHost = url.hostname.includes(".") && !/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname);
+  if (url.protocol === "https:" && token && namedHost && !loopback(url.hostname)) return url.origin;
+  return null;
+}
+
+function ollamaHeaders(base: string, json = false) {
+  const headers: Record<string, string> = {};
+  if (json) headers["content-type"] = "application/json";
+  if (base.startsWith("https:")) {
+    const token = process.env.OLLAMA_TOKEN?.trim();
+    if (token) headers.authorization = `Bearer ${token}`;
+  }
+  return headers;
 }
 
 function allowedEmails(extra = "") {
@@ -54,7 +71,11 @@ export async function ollamaStatus() {
   const base = ollamaBase();
   if (!base) return { connected: false, model: model() };
   try {
-    const response = await fetch(`${base}/api/tags`, { redirect: "error", signal: AbortSignal.timeout(800) });
+    const response = await fetch(`${base}/api/tags`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(base.startsWith("https:") ? 5000 : 800),
+      headers: ollamaHeaders(base),
+    });
     if (!response.ok) return { connected: false, model: model() };
     return { connected: true, model: model() };
   } catch {
@@ -70,11 +91,12 @@ async function chat(system: string, user: string, timeout: number) {
       method: "POST",
       redirect: "error",
       signal: AbortSignal.timeout(timeout),
-      headers: { "content-type": "application/json" },
+      headers: ollamaHeaders(base, true),
       body: JSON.stringify({
         model: model(),
         stream: false,
         think: false,
+        options: { num_predict: 160 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
