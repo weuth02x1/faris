@@ -131,8 +131,6 @@ function speechCtor(): (new () => Recog) | null {
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [accountEmail, setAccountEmail] = useState("");
-  const [hasPassword, setHasPassword] = useState(false);
-  const [registered, setRegistered] = useState(false);
   const [ready, setReady] = useState(false);
   const path = usePath();
 
@@ -145,8 +143,6 @@ export function App() {
         }
         const body = (await response.json()) as Me;
         setAccountEmail(body.email ?? "");
-        setHasPassword(Boolean(body.hasPassword));
-        setRegistered(Boolean(body.registered));
         setMe(body.employee ? body : null);
       })
       .catch(() => setMe(null))
@@ -154,7 +150,7 @@ export function App() {
   }, []);
 
   if (!ready) return <LoginScreen mode="loading" email="" />;
-  if (!me) return <LoginScreen mode="form" email={accountEmail} registered={registered} hasPassword={hasPassword} onSuccess={setMe} />;
+  if (!me) return <LoginScreen mode="form" email={accountEmail} onSuccess={setMe} />;
   if (me.approved === false) return <WaitingScreen onLogout={() => setMe(null)} />;
   if (path.startsWith("/approve/")) return <ApprovePage token={decodeURIComponent(path.split("/")[2] ?? "")} />;
   if (path === "/hr") return <HrPage />;
@@ -172,52 +168,29 @@ async function readBody(response: Response) {
   }
 }
 
-function LoginScreen({
-  mode,
-  email,
-  hasPassword,
-  onSuccess,
-}: {
-  mode: "loading" | "form";
-  email: string;
-  registered?: boolean;
-  hasPassword?: boolean;
-  onSuccess?: (me: Me) => void;
-}) {
+function LoginScreen({ mode, email, onSuccess }: { mode: "loading" | "form"; email: string; onSuccess?: (me: Me) => void }) {
   const domain = "alfarisgrp.com";
-  const [screen, setScreen] = useState<"login" | "signup">("login");
   const [name, setName] = useState(() => (email.toLowerCase().endsWith(`@${domain}`) ? email.slice(0, -(domain.length + 1)) : ""));
-  const [signupEmail, setSignupEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const companyEmail = `${name.trim().toLowerCase()}@${domain}`;
-  const signupAddress = signupEmail.trim().toLowerCase();
 
   function alfarisEmail(value: string) {
     return /^[a-z0-9._-]+@alfarisgrp\.com$/.test(value);
   }
 
   useEffect(() => {
-    document.title = screen === "signup" ? "إنشاء حساب | الفارس" : "تسجيل الدخول | الفارس";
-  }, [screen]);
+    document.title = "تسجيل الدخول | الفارس";
+  }, []);
 
   useEffect(() => {
     if (email.toLowerCase().endsWith(`@${domain}`)) setName(email.slice(0, -(domain.length + 1)));
   }, [email]);
 
-  function openSignup() {
-    setScreen("signup");
-    setError("");
-    setCode("");
-    setCodeSent(false);
-    setPassword("");
-  }
-
   async function sendCode() {
-    if (!alfarisEmail(signupAddress)) {
+    if (!alfarisEmail(companyEmail)) {
       setError("لا، الإيميل لازم يكون من الفارس.");
       setCodeSent(false);
       return;
@@ -228,7 +201,7 @@ function LoginScreen({
       const response = await fetch("/api/code", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: signupAddress, purpose: "signup" }),
+        body: JSON.stringify({ email: companyEmail }),
       });
       const body = await readBody(response);
       if (!response.ok) throw new Error(body.error || "تعذر إرسال الرمز.");
@@ -242,21 +215,21 @@ function LoginScreen({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!alfarisEmail(companyEmail)) {
+      setError("لا، الإيميل لازم يكون من الفارس.");
+      return;
+    }
+    if (code.length !== 6) {
+      setError("اكتبي رمز التحقق.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      if (screen === "signup" && !alfarisEmail(signupAddress)) {
-        setError("لا، الإيميل لازم يكون من الفارس.");
-        return;
-      }
       const response = await fetch("/api/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: screen === "signup" ? signupAddress : companyEmail,
-          password,
-          ...(screen === "signup" ? { purpose: "signup", ...(code.length === 6 ? { code } : {}) } : {}),
-        }),
+        body: JSON.stringify({ email: companyEmail, code }),
       });
       const body = await readBody(response);
       if (!response.ok) throw new Error(body.error || "تعذر الدخول.");
@@ -275,37 +248,29 @@ function LoginScreen({
         <form className="login-card" onSubmit={submit}>
           <Mark className="mark" />
           <h1>الفارس</h1>
-          <p className="login-brand">{screen === "signup" ? "إنشاء حساب" : "تسجيل الدخول"}</p>
+          <p className="login-brand">تسجيل الدخول</p>
           {mode === "loading" ? (
             <p className="example">نتحقق من الجلسة.</p>
-          ) : screen === "signup" ? (
+          ) : (
             <>
-              <p className="example">اكتبي إيميل الفارس. إذا الإيميل شخصي نقول لا، وإذا الحساب موجود نقولك. الحساب الجديد ينتظر موافقة المالك.</p>
+              <p className="example">اكتبي إيميل الفارس. نرسل رمز الدخول، والدخول يكون بالرمز من غير كلمة مرور. الحساب الجديد ينتظر موافقة المالك.</p>
               <label>
                 الإيميل
-                <input
-                  type="email"
-                  value={signupEmail}
-                  autoComplete="email"
-                  placeholder="name@alfarisgrp.com"
-                  required
-                  onChange={(event) => {
-                    setSignupEmail(event.target.value);
-                    setCode("");
-                    setCodeSent(false);
-                  }}
-                />
-              </label>
-              <label>
-                كلمة المرور
-                <input
-                  type="password"
-                  value={password}
-                  autoComplete="new-password"
-                  minLength={10}
-                  required
-                  onChange={(event) => setPassword(event.target.value)}
-                />
+                <span className="email-row">
+                  <input
+                    type="text"
+                    value={name}
+                    autoComplete="username"
+                    placeholder="الاسم"
+                    required
+                    onChange={(event) => {
+                      setName(event.target.value.replace(/[@\s]/g, ""));
+                      setCode("");
+                      setCodeSent(false);
+                    }}
+                  />
+                  <span>@{domain}</span>
+                </span>
               </label>
               {codeSent && (
                 <label>
@@ -321,60 +286,11 @@ function LoginScreen({
                 </label>
               )}
               {error && <p className="warn">{error}</p>}
-              <button className="ghost" type="button" disabled={busy || !signupEmail.trim()} onClick={() => void sendCode()}>
+              <button className="ghost" type="button" disabled={busy || !name.trim()} onClick={() => void sendCode()}>
                 {busy ? "نرسل..." : "إرسال رمز التحقق"}
               </button>
-              <button className="solid" type="submit" disabled={busy || !signupEmail.trim() || code.length !== 6}>
-                {busy ? "ننشئ..." : "إنشاء الحساب"}
-              </button>
-              <button
-                className="text-btn"
-                type="button"
-                onClick={() => {
-                  setScreen("login");
-                  setError("");
-                  setCode("");
-                  setCodeSent(false);
-                  setPassword("");
-                }}
-              >
-                عندي حساب
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="example">ادخلي بإيميل الفارس وكلمة المرور. إذا ما عندك حساب، أنشئي حساب جديد.</p>
-              <label>
-                الإيميل
-                <span className="email-row">
-                  <input
-                    type="text"
-                    value={name}
-                    autoComplete="username"
-                    placeholder="الاسم"
-                    required
-                    onChange={(event) => setName(event.target.value.replace(/[@\s]/g, ""))}
-                  />
-                  <span>@{domain}</span>
-                </span>
-              </label>
-              <label>
-                كلمة المرور
-                <input
-                  type="password"
-                  value={password}
-                  autoComplete={hasPassword ? "current-password" : "new-password"}
-                  minLength={10}
-                  required
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-              {error && <p className="warn">{error}</p>}
-              <button className="solid" type="submit" disabled={busy || !name.trim()}>
+              <button className="solid" type="submit" disabled={busy || !name.trim() || code.length !== 6}>
                 {busy ? "ندخل..." : "دخول"}
-              </button>
-              <button className="text-btn" type="button" onClick={openSignup}>
-                إنشاء حساب
               </button>
             </>
           )}

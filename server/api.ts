@@ -337,7 +337,6 @@ export function createApi(
   async function requestCode(body?: unknown, source = "") {
     const payload = body && typeof body === "object" ? (body as { email?: unknown; purpose?: unknown }) : {};
     const email = companyEmail(payload.email);
-    const signup = payload.purpose === "signup";
     if (!email) return { status: 400, body: { error: "لا، الإيميل لازم يكون من الفارس." } };
     const codeKey = `code:${email}`;
     const locked = await database.query<Row>("select locked_until from login_attempts where viewer_sub = $1 and locked_until > now()", [codeKey]);
@@ -361,12 +360,6 @@ export function createApi(
       return true;
     });
     if (!reserved) return { status: 429, body: { error: "حاولي بعد قليل." } };
-    if (signup) {
-      const existing = await database.query<Row>("select password_hash from employees where lower(email) = lower($1)", [email]);
-      if (typeof existing[0]?.password_hash === "string" && existing[0].password_hash.length > 0) {
-        return { status: 409, body: { error: "الحساب موجود مسبقاً." } };
-      }
-    }
     const codeId = id();
     await database.query("delete from email_codes where lower(email) = lower($1) or created_at < now() - interval '1 day'", [email]);
     if (handoverOtpEnabled()) {
@@ -453,49 +446,21 @@ export function createApi(
   }
 
   async function loginOpen(body?: unknown) {
-    const payload = body && typeof body === "object" ? (body as { email?: unknown; password?: unknown; code?: unknown; purpose?: unknown }) : {};
-    const signup = payload.purpose === "signup";
+    const payload = body && typeof body === "object" ? (body as { email?: unknown; code?: unknown }) : {};
     const email = companyEmail(payload.email) ?? "";
-    const password = typeof payload.password === "string" ? payload.password : "";
     const code = typeof payload.code === "string" ? payload.code.trim() : "";
-    if (signup && !email) return { status: 400, body: { error: "لا، الإيميل لازم يكون من الفارس." } };
-    if (!email) return denied;
-    if (password.length < 10 || password.length > 200) return { status: 400, body: { error: "كلمة المرور ١٠ أحرف على الأقل." } };
-    if (signup) {
-      const existing = await database.query<Row>("select password_hash from employees where lower(email) = lower($1)", [email]);
-      if (typeof existing[0]?.password_hash === "string" && existing[0].password_hash.length > 0) {
-        return { status: 409, body: { error: "الحساب موجود مسبقاً." } };
-      }
-    }
-    const attemptKey = `open:${email}`;
-    const slot = await claimAttempt(attemptKey, 8);
-    if (!slot && !(await claimSlow(attemptKey))) return { status: 429, body: { error: "حاولي بعد قليل." } };
+    if (!email) return { status: 400, body: { error: "لا، الإيميل لازم يكون من الفارس." } };
+    if (!/^\d{6}$/.test(code)) return { status: 400, body: { error: "اكتبي رمز التحقق." } };
+    const codeKey = `code:${email}`;
+    if (!(await claimAttempt(codeKey, 5))) return { status: 429, body: { error: "حاولي بعد قليل." } };
+    if ((await takeCode(email, code)) !== "ok") return { status: 403, body: { error: "الرمز غير صحيح." } };
+    await database.query("delete from login_attempts where viewer_sub = $1", [codeKey]);
     const rows = await database.query<Row>(
       "select id, name, email, title, hr, role, password_hash, approved from employees where lower(email) = lower($1)",
       [email],
     );
     const employee = rows[0];
-    const stored = typeof employee?.password_hash === "string" ? employee.password_hash : "";
-    if (stored) {
-      if (!(await verifyPassword(password, stored))) return denied;
-      await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
-      return sessionFor(employee);
-    }
-    const codeKey = `code:${email}`;
-    if (!/^\d{6}$/.test(code)) return denied;
-    if (!(await claimAttempt(codeKey, 5))) return { status: 429, body: { error: "حاولي بعد قليل." } };
-    if ((await takeCode(email, code)) !== "ok") return denied;
-    await database.query("delete from login_attempts where viewer_sub = $1", [codeKey]);
-    const hash = await hashPassword(password);
-    if (employee) {
-      const updated = await database.query<Row>(
-        "update employees set password_hash = $2 where id = $1 and password_hash is null returning id",
-        [employee.id, hash],
-      );
-      if (!updated[0]) return denied;
-      await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
-      return sessionFor({ ...employee, password_hash: hash });
-    }
+    if (employee) return sessionFor(employee);
     const count = await database.query<Row>("select count(*)::int as count from employees");
     if (Number(count[0]?.count ?? 0) >= 80) return { status: 429, body: { error: "وصل حد حسابات الشركة." } };
     const name = email.split("@")[0].replace(/[._-]+/g, " ").trim();
@@ -513,8 +478,8 @@ export function createApi(
     };
     await database.query(
       `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, approved, password_hash)
-       values ($1,$2,$3,$4,$5,$6,null,false,'employee',false,$7)`,
-      [personId, name, email, employeeNumber, "موظف", "الفارس", hash],
+       values ($1,$2,$3,$4,$5,$6,null,false,'employee',false,null)`,
+      [personId, name, email, employeeNumber, "موظف", "الفارس"],
     );
     await publishPerson({
       id: personId,
@@ -528,7 +493,6 @@ export function createApi(
       role: "employee",
       approved: false,
     });
-    await database.query("delete from login_attempts where viewer_sub = $1", [attemptKey]);
     return sessionFor(created);
   }
 
