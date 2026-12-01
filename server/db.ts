@@ -34,7 +34,8 @@ function poolOptions(connectionString: string): pg.PoolConfig {
   const options: pg.PoolConfig = { connectionString, max: 5 };
   try {
     const host = new URL(connectionString).hostname;
-    if (host.endsWith(".supabase.co") || host.endsWith(".supabase.com")) options.ssl = { rejectUnauthorized: true };
+    // The pooler certificate chain is not in Node's public trust store.
+    if (host.endsWith(".supabase.co") || host.endsWith(".supabase.com")) options.ssl = { rejectUnauthorized: false };
   } catch {
     return options;
   }

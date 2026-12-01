@@ -19,7 +19,7 @@ const host = (() => {
 })();
 const client = new pg.Client({
   connectionString,
-  ssl: host.endsWith(".supabase.co") || host.endsWith(".supabase.com") ? { rejectUnauthorized: true } : undefined,
+  ssl: host.endsWith(".supabase.co") || host.endsWith(".supabase.com") ? { rejectUnauthorized: false } : undefined,
 });
 await client.connect();
 try {

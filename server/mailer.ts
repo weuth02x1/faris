@@ -16,7 +16,10 @@ export async function sendVerification(to: string, code: string) {
 export async function deliverMail(mail: Mail) {
   const key = process.env.RESEND_API_KEY?.trim() ?? "";
   const from = process.env.RESEND_FROM?.trim() ?? "";
-  if (!key || !from || !companyEmail(mail.to)) return "stored";
+  if (!key || !from || !companyEmail(mail.to)) {
+    console.error(JSON.stringify({ mail: "skipped", key: key.length > 0, from: from.length > 0, company: companyEmail(mail.to) }));
+    return "stored";
+  }
   try {
     const response = await fetch("https://api.resend.com/emails", {
       method: "POST",
@@ -32,8 +35,13 @@ export async function deliverMail(mail: Mail) {
         text: mail.body.slice(0, 4000),
       }),
     });
-    return response.ok ? "sent" : "failed";
-  } catch {
+    if (!response.ok) {
+      console.error(JSON.stringify({ mail: "rejected", status: response.status, detail: (await response.text()).slice(0, 300) }));
+      return "failed";
+    }
+    return "sent";
+  } catch (error) {
+    console.error(JSON.stringify({ mail: "failed", detail: error instanceof Error ? error.message : "unknown" }));
     return "failed";
   }
 }
