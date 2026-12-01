@@ -41,6 +41,18 @@ export const companyFiles: { id: string; name: string; body: string }[] = [
     ].join("\n"),
   },
   {
+    id: "profile-identity",
+    name: "هويات مجموعة الفارس وألوانها وخطوطها",
+    body: [
+      "هوية مجموعة الفارس من موقع alfarisgrp.com: الكحلي #0f145b، البيج #c2b39c، والأزرق #0a3277. الأبيض للنصوص الفاتحة.",
+      "خط المجموعة العربي GE SS TV ومعه Cairo. الخط الإنجليزي Titillium Web و Kelson Sans.",
+      "هوية الفارس لتأجير السيارات من موقع alfaris.sa: البنفسجي #9F2063، الذهبي #ECAE3D، والأزرق #0170B9.",
+      "خط التأجير العربي GE SS Two. الخط الإنجليزي DM Sans و Museo.",
+      "هوية الفارس لصناعة الورق من موقع fpm.sa: اللون الأساسي #1D384B. خط النص العربي Droid Arabic Kufi.",
+      "العقار، الصناعة، الحراسات، البلاستيك، أوتو، والمناديل ما لهم هوية منشورة بموقع مستقل. المرجع هوية المجموعة: كحلي #0f145b وبيج #c2b39c وخط GE SS TV.",
+    ].join("\n"),
+  },
+  {
     id: "profile-contact",
     name: "التواصل مع مجموعة الفارس",
     body: ["الموقع: www.alfarisgrp.com", "الهاتف: +966 55 6060753", "الهاتف: +966 17 2209333", "المقر: المنطقة الجنوبية، عسير."].join("\n"),
@@ -106,6 +118,23 @@ const companyWords = new Set([
   "علي",
 ]);
 
+function brandAnswer(folded: string) {
+  const card = /(ابي|ابغى|اطلب|طلب|بطاق|ضاع|فقد)/.test(folded) && !/(لون|الوان|خط|خطوط|شعار)/.test(folded);
+  const asks =
+    !card &&
+    (/(شعار)/.test(folded) ||
+      (/(هوي)/.test(folded) && !/(بطاق|ضاع|فقد)/.test(folded)) ||
+      (/(لون|الوان|خط|خطوط)/.test(folded) && /(هوي|فارس|تاجير|سيار|ورق|مجموع|شرك)/.test(folded)));
+  if (!asks) return null;
+  const cars = "هوية الفارس لتأجير السيارات: البنفسجي #9F2063، الذهبي #ECAE3D، والأزرق #0170B9. الخط العربي GE SS Two، والإنجليزي DM Sans و Museo.";
+  const paper = "هوية الفارس لصناعة الورق: اللون الأساسي #1D384B. خط النص العربي Droid Arabic Kufi.";
+  const group = "هوية مجموعة الفارس: الكحلي #0f145b، البيج #c2b39c، والأزرق #0a3277. الخط العربي GE SS TV ومعه Cairo، والإنجليزي Titillium Web و Kelson Sans.";
+  if (/(تاجير|سيار)/.test(folded)) return cars;
+  if (/(ورق|مناديل)/.test(folded)) return paper;
+  if (/(عقار|صناع|حراس|بلاستيك|اوتو|تقني)/.test(folded)) return `${group} هذي الشركات ما لها هوية منشورة لحالها، فمرجعها هوية المجموعة.`;
+  return `${group}\n${cars}\n${paper}\nالعقار والصناعة والحراسات والبلاستيك وأوتو والمناديل مرجعها هوية المجموعة.`;
+}
+
 function aboutUs(folded: string) {
   if (/(فارس|هاجري)/.test(folded)) return true;
   const extra = folded.split(" ").filter((word) => {
@@ -119,6 +148,8 @@ export function companyAnswer(text: string) {
   const folded = fold(text);
   if (!folded || folded.length > 180) return null;
   if (/(اسمك|من انت|مين انت)/.test(folded)) return "أنا فارس، مساعد موظفي مجموعة الفارس.";
+  const brand = brandAnswer(folded);
+  if (brand) return brand;
   if (!aboutUs(folded)) return null;
   if (/(بلاستيك)/.test(folded)) return "مصنع الفارس للبلاستيك من الشركات التابعة للمجموعة.";
   if (/(اوتو)/.test(folded)) return "الفارس أوتو من الشركات التابعة للمجموعة.";

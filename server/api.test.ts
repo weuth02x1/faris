@@ -282,6 +282,11 @@ describe("handover api", () => {
     const unknown = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش لون المبنى؟" }, admin);
     expect((unknown.body as { say: string }).say).toContain("ما لقيت");
 
+    expect(companyAnswer("وش لون هوية الفارس")).toContain("#0f145b");
+    expect(companyAnswer("وش خط تأجير السيارات")).toContain("GE SS Two");
+    expect(companyAnswer("لون مصنع الورق")).toContain("#1D384B");
+    expect(companyAnswer("أبي طلب هوية")).toBeNull();
+    expect(companyAnswer("وش لون المبنى")).toBeNull();
     expect(companyAnswer("مين مؤسس الدولة السعودية الأولى")).toBeNull();
     expect(companyAnswer("مين أسسها")).toContain("الهاجري");
     const founder = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "مين أسسها" }, admin);
