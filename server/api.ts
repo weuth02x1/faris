@@ -17,7 +17,7 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { companyReply, ollamaStatus } from "./ollama";
+import { companyReply, ollamaStatus, speak } from "./ollama";
 import { searchQuery, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
@@ -735,11 +735,9 @@ export function createApi(
       if (!started && !result.draft.intent) {
         const hits = await webSearch(searchQuery(message));
         if (hits.length) {
-          const excerpt = hits.map((hit) => `${hit.title}: ${hit.snippet}`).join("\n");
-          const polished = await companyReply(message, excerpt);
-          const lead = hits[0].snippet.slice(0, 280);
-          const say = polished && !polished.includes("ما لقيت") ? polished : `${lead} — ${hits[0].title}`;
-          return { status: 200, body: { draft, say, ready: false, choices: [], engine: "search" } };
+          const notes = hits.map((hit) => hit.snippet).join("\n");
+          const spoken = await speak(message, notes);
+          return { status: 200, body: { draft, say: spoken ?? hits[0].snippet, ready: false, choices: [], engine: "search" } };
         }
         return { status: 200, body: { draft, say: "ما لقيت جواب واضح.", ready: false, choices: [], engine: "search" } };
       }

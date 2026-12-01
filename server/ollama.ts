@@ -163,6 +163,18 @@ export async function converse(message: string, roster: string) {
   return phrase;
 }
 
+export async function speak(question: string, notes: string) {
+  const content = await chat(
+    "أنت فارس، مساعد ذكي ترد كأنك تكلم الموظف. اكتب جوابًا طبيعيًا واحدًا، جملة أو جملتين بالعربي، من الملاحظات فقط. لا تعِد السؤال ولا تذكر إنك تبحث. لا تتكلم عن مجموعة الفارس إلا إذا السؤال عنها. إذا الملاحظات ما تجاوب قل: ما لقيت جواب واضح.",
+    `السؤال:\n${question}\n\nالملاحظات:\n${notes}`,
+    20000,
+  );
+  if (content == null) return null;
+  const phrase = acceptPhrase(content);
+  if (!phrase || isEcho(phrase, question) || phrase.includes("ما لقيت")) return null;
+  return phrase;
+}
+
 export async function companyReply(question: string, excerpt: string) {
   const content = await chat(
     "أجب بالعربي من النص المعطى فقط. إذا الجواب مو في النص قل: ما لقيت هذا في ملفات الشركة. لا تضف إيميلًا ولا اسمًا من عندك.",

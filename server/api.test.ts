@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { emptyDraft } from "../src/dialogue";
 import { createApi, type Actor } from "./api";
+import { companyAnswer } from "./profile";
 import { createTestDatabase, type Database } from "./db";
 import { groundedPhrase, isEcho, ollamaBase, singleReply } from "./ollama";
 import { handleWeb } from "./plugin";
@@ -281,6 +282,8 @@ describe("handover api", () => {
     const unknown = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش لون المبنى؟" }, admin);
     expect((unknown.body as { say: string }).say).toContain("ما لقيت");
 
+    expect(companyAnswer("مين مؤسس الدولة السعودية الأولى")).toBeNull();
+    expect(companyAnswer("مين أسسها")).toContain("الهاجري");
     const founder = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "مين أسسها" }, admin);
     expect((founder.body as { say: string }).say).toContain("سعيد بن علي الهاجري");
     expect((founder.body as { say: string }).say).not.toContain("الدليل");

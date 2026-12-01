@@ -70,35 +70,50 @@ export function searchQuery(message: string) {
   const folded = fold(message);
   const aboutCompany = /(اسسها|شركاتنا|رئيسها|موقعكم|عندنا|المجموعه|الشركه)/.test(folded);
   if (aboutCompany && !/الفارس|alfaris/i.test(message)) return `${message} مجموعة الفارس`;
-  return message.trim().slice(0, 180);
+  const trimmed = message.trim().replace(/^(?:مين|من|وش|ايش|كيف|متى|وين|هل|ليش|كم)\s+/, "");
+  return (trimmed || message).trim().slice(0, 180);
+}
+
+const attributes = new Set(["مؤسس", "مؤسسه", "عاصمه", "عاصمتها", "رئيس", "سكان", "سعر", "عدد", "تاريخ", "اسس", "اسسها"].map(fold));
+const ordinals = new Set(["اولى", "اول", "ثانيه", "ثالثه", "رابعه"].map(fold));
+
+function topic(question: string) {
+  const wanted = words(question).filter((word) => word.length >= 4);
+  const ordinal = wanted.find((word) => ordinals.has(word));
+  const subject = [...wanted].reverse().find((word) => !attributes.has(word) && !ordinals.has(word)) ?? wanted[wanted.length - 1] ?? "";
+  return { wanted, subject, ordinal };
 }
 
 export function focusSnippet(question: string, extract: string) {
-  const wanted = words(question).filter((word) => word.length >= 4);
-  const subject = wanted[wanted.length - 1];
-  const key = wanted.find((word) => word !== subject) ?? subject;
+  const { wanted } = topic(question);
+  const key = wanted.find((word) => attributes.has(word)) ?? wanted[0];
+  const stems = key ? [key.slice(0, 4)] : [];
+  if (key && (key.startsWith("مؤس") || key.startsWith("اسس"))) stems.push("اسس", "امام");
   const clauses = extract
     .split(/[.\n،؛]/)
     .map((clause) => clause.trim())
     .filter((clause) => clause.length >= 8);
-  const hit = key ? clauses.find((clause) => fold(clause).includes(key.slice(0, 4))) : undefined;
-  return (hit || clauses[0] || extract).slice(0, 320);
+  const hit = stems.length ? clauses.find((clause) => stems.some((stem) => fold(clause).includes(stem))) : undefined;
+  const text = (hit || extract).replace(/\s+/g, " ").trim();
+  if (text.length <= 280) return text;
+  const cut = text.slice(0, 280);
+  const end = Math.max(cut.lastIndexOf("،"), cut.lastIndexOf("."), cut.lastIndexOf(" "));
+  return (end > 80 ? cut.slice(0, end) : cut).trim();
 }
 
 export function pickTitle(question: string, titles: string[]) {
-  const wanted = words(question).filter((word) => word.length >= 4);
-  const subject = wanted[wanted.length - 1];
+  const { subject, ordinal } = topic(question);
   if (!subject) return titles[0] ?? "";
-  return titles.filter((title) => fold(title).includes(subject)).sort((a, b) => a.length - b.length)[0] ?? "";
+  const folded = titles.map((title) => ({ title, hay: fold(title) }));
+  const withBoth = ordinal ? folded.filter((item) => item.hay.includes(subject) && item.hay.includes(ordinal)) : [];
+  const pool = withBoth.length ? withBoth : folded.filter((item) => item.hay.includes(subject));
+  return pool.sort((a, b) => a.title.length - b.title.length)[0]?.title ?? "";
 }
 
 export function relevantHits(question: string, hits: SearchHit[]) {
-  const wanted = words(question).filter((word) => word.length >= 4);
-  const subject = wanted[wanted.length - 1];
+  const { subject } = topic(question);
   if (!subject) return hits.slice(0, 4);
-  return hits
-    .filter((hit) => fold(`${hit.title} ${hit.snippet}`).includes(subject))
-    .slice(0, 4);
+  return hits.filter((hit) => fold(`${hit.title} ${hit.snippet}`).includes(subject)).slice(0, 4);
 }
 
 export function parseGoogle(html: string) {

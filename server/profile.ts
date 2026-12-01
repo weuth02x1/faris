@@ -57,10 +57,69 @@ function fold(value: string) {
     .trim();
 }
 
+const companyWords = new Set([
+  "عن",
+  "مين",
+  "من",
+  "وش",
+  "ايش",
+  "هو",
+  "هي",
+  "اسم",
+  "اسمك",
+  "المؤسس",
+  "مؤسس",
+  "مؤسسه",
+  "اسسها",
+  "اسس",
+  "تاسست",
+  "تاسس",
+  "رئيسها",
+  "رئيس",
+  "مجلس",
+  "الاداره",
+  "اداره",
+  "التنفيذي",
+  "المدير",
+  "مدير",
+  "العام",
+  "عام",
+  "متى",
+  "وين",
+  "كم",
+  "تاريخ",
+  "الشركه",
+  "شركه",
+  "المجموعه",
+  "مجموعه",
+  "شركات",
+  "انواع",
+  "انوع",
+  "قطاع",
+  "موقعكم",
+  "عندنا",
+  "عندكم",
+  "يا",
+  "غبي",
+  "سعيد",
+  "بن",
+  "علي",
+]);
+
+function aboutUs(folded: string) {
+  if (/(فارس|هاجري)/.test(folded)) return true;
+  const extra = folded.split(" ").filter((word) => {
+    const bare = word.replace(/^(ال)/, "");
+    return word.length > 0 && !companyWords.has(word) && !companyWords.has(bare);
+  });
+  return extra.length === 0;
+}
+
 export function companyAnswer(text: string) {
   const folded = fold(text);
   if (!folded || folded.length > 180) return null;
   if (/(اسمك|من انت|مين انت)/.test(folded)) return "أنا فارس، مساعد موظفي مجموعة الفارس.";
+  if (!aboutUs(folded)) return null;
   if (/(بلاستيك)/.test(folded)) return "مصنع الفارس للبلاستيك من الشركات التابعة للمجموعة.";
   if (/(اوتو)/.test(folded)) return "الفارس أوتو من الشركات التابعة للمجموعة.";
   if (/(عقار|تنميه)/.test(folded)) return "الفارس للتنمية والتطوير العقاري تطوّر مشاريع تتجاوز 300,000 متر مربع، وتركز على مجتمعات في مواقع حيوية.";

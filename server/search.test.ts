@@ -18,7 +18,9 @@ describe("web search", () => {
   it("names the company when the question points at it", () => {
     expect(searchQuery("مين رئيسها")).toContain("مجموعة الفارس");
     expect(searchQuery("عاصمة فرنسا")).toBe("عاصمة فرنسا");
+    expect(searchQuery("مين مؤسس الدولة السعودية الأولى")).toBe("مؤسس الدولة السعودية الأولى");
     expect(pickTitle("عاصمة فرنسا", ["سفارة فرنسا في واشنطن العاصمة", "فرنسا", "الرياض"])).toBe("فرنسا");
+    expect(pickTitle("مين مؤسس الدولة السعودية الأولى", ["السعودية", "الدولة السعودية الأولى", "محمد بن سعود"])).toBe("الدولة السعودية الأولى");
     expect(focusSnippet("عاصمة فرنسا", "فرنسا دولة أوروبية. وعاصمتها باريس وهي أكبر مدنها.")).toContain("باريس");
   });
 });
