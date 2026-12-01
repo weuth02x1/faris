@@ -369,6 +369,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const recogRef = useRef<Recog | null>(null);
   const installRef = useRef<{ prompt: () => Promise<void> } | null>(null);
   const fileId = useRef(0);
+  const chatLock = useRef(false);
 
   const filled = rows(draft, directory).map(([label, value]) => {
     if (label !== "يوصل إلى" || !draft.recipientId) return [label, value] as [string, string];
@@ -471,61 +472,67 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
   async function say(value: string) {
     const clean = value.trim();
     const names = pending.map((file) => file.name);
-    if (!clean && names.length === 0) return;
+    if (chatLock.current || (!clean && names.length === 0)) return;
+    chatLock.current = true;
     if (recogRef.current) {
       recogRef.current.stop();
       recogRef.current = null;
       setHearing(false);
     }
-
-    let result: { draft: Draft; say: string; ready: boolean; choices: Person[] } | null = null;
-    if (clean) {
-      try {
-        const response = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ draft, text: clean }),
-        });
-        if (response.status === 401 || response.status === 403) {
-          onLogout();
-          return;
-        }
-        if (!response.ok) throw new Error("chat");
-        result = await response.json();
-      } catch {
-        const hello = socialReply(clean);
-        result = hello ? { draft, say: hello, ready: false, choices: [] } : turn(draft, clean, directory);
-      }
-    }
-    const nextDraft = result?.draft ?? draft;
-    const nextChoices = result?.choices ?? [];
-    const nextReady = result?.ready ?? ready;
-    const assist = result
-      ? result.say
-      : "وصلت المرفقات. اكتب الطلب نفسه عشان أكمّل المسودة.";
-    const nextBubbles: Bubble[] = [
-      ...bubbles,
-      { from: "user", text: clean, files: names },
-      { from: "assist", text: assist },
-    ];
-
-    setDraft(nextDraft);
-    setChoices(nextChoices);
-    setReady(nextReady);
-    setBubbles(nextBubbles);
     setText("");
     setPending([]);
-    setHandedOff(false);
-    setBurst((count) => count + 1);
     setFocused(true);
-    remember({
-      bubbles: nextBubbles,
-      draft: nextDraft,
-      ready: nextReady,
-      choices: nextChoices,
-      titleSeed: clean || names[0] || "محادثة",
-    });
-    fieldRef.current?.focus();
+    const shown: Bubble[] = [
+      ...bubbles,
+      { from: "user", text: clean, files: names },
+      { from: "assist", text: "…" },
+    ];
+    setBubbles(shown);
+
+    let result: { draft: Draft; say: string; ready: boolean; choices: Person[] } | null = null;
+    try {
+      if (clean) {
+        try {
+          const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ draft, text: clean }),
+          });
+          if (response.status === 401 || response.status === 403) {
+            onLogout();
+            return;
+          }
+          if (!response.ok) throw new Error("chat");
+          result = await response.json();
+        } catch {
+          const hello = socialReply(clean);
+          result = hello ? { draft, say: hello, ready: false, choices: [] } : turn(draft, clean, directory);
+        }
+      }
+      const nextDraft = result?.draft ?? draft;
+      const nextChoices = result?.choices ?? [];
+      const nextReady = result?.ready ?? ready;
+      const assist = result ? result.say : "وصلت المرفقات. اكتب الطلب نفسه عشان أكمّل المسودة.";
+      const nextBubbles = shown.map((bubble, index) =>
+        index === shown.length - 1 ? { ...bubble, text: assist } : bubble,
+      );
+      setDraft(nextDraft);
+      setChoices(nextChoices);
+      setReady(nextReady);
+      setBubbles(nextBubbles);
+      setHandedOff(false);
+      setBurst((count) => count + 1);
+      remember({
+        bubbles: nextBubbles,
+        draft: nextDraft,
+        ready: nextReady,
+        choices: nextChoices,
+        titleSeed: clean || names[0] || "محادثة",
+      });
+    } finally {
+      chatLock.current = false;
+      fieldRef.current?.focus();
+    }
   }
 
   async function submitLeave() {
@@ -832,7 +839,14 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
             </div>
           )}
 
-          <div className="box">
+          <form
+            className="box"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!canSend) return;
+              void say(text);
+            }}
+          >
             <button className="ibtn" type="button" aria-label="إرفاق ملف" onClick={() => fileRef.current?.click()}>
               <PlusIcon />
             </button>
@@ -856,16 +870,17 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
               value={text}
               placeholder="اسأل فارس"
               aria-label="نص الطلب"
+              enterKeyHint="send"
               onChange={(event) => setText(event.target.value)}
               onFocus={() => setFocused(true)}
               onBlur={() => {
                 if (!text) setFocused(false);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  say(text);
-                }
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                if (!canSend) return;
+                event.currentTarget.form?.requestSubmit();
               }}
             />
             {micReady && (
@@ -873,10 +888,10 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
                 <MicIcon />
               </button>
             )}
-            <button className={canSend ? "send ready" : "send"} type="button" aria-label="إرسال" onClick={() => say(text)}>
+            <button className={canSend ? "send ready" : "send"} type="submit" aria-label="إرسال" disabled={!canSend}>
               <SendIcon />
             </button>
-          </div>
+          </form>
           {choices.length > 0 && (
             <p className="hint">الأسماء من دليل الموظفين.</p>
           )}

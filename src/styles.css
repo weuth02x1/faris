@@ -43,7 +43,7 @@ button, textarea { font: inherit; color: inherit; }
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background: radial-gradient(130% 48% at 50% 104%, #2234b8 0%, #15207e 28%, rgba(15, 20, 91, 0.55) 50%, rgba(3, 4, 15, 0) 78%);
+  background: radial-gradient(110% 28% at 50% 118%, rgba(70, 96, 170, 0.16) 0%, rgba(18, 28, 80, 0.08) 40%, rgba(3, 4, 15, 0) 70%);
   transition: opacity 0.8s ease;
 }
 
@@ -52,8 +52,8 @@ button, textarea { font: inherit; color: inherit; }
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(60% 30% at 30% 100%, rgba(61, 85, 224, 0.35), transparent 70%),
-    radial-gradient(50% 26% at 80% 100%, rgba(194, 179, 156, 0.1), transparent 70%);
+    radial-gradient(55% 22% at 32% 100%, rgba(90, 120, 200, 0.12), transparent 72%),
+    radial-gradient(46% 18% at 78% 100%, rgba(194, 179, 156, 0.05), transparent 72%);
   animation: drift 14s ease-in-out infinite alternate;
 }
 
@@ -70,8 +70,8 @@ button, textarea { font: inherit; color: inherit; }
   transition: opacity 0.7s ease;
 }
 
-.shell.focused #dots { opacity: 1; }
-.shell.chatting .glow { opacity: 0.55; }
+.shell.focused #dots { opacity: 0.55; }
+.shell.chatting .glow { opacity: 0.45; }
 
 header {
   position: relative;
@@ -399,7 +399,8 @@ textarea::placeholder { color: #8c90aa; }
 }
 
 .send svg { width: 22px; height: 22px; transform: rotate(-90deg); }
-.send.ready { background: var(--blue); color: #fff; box-shadow: 0 0 22px rgba(61, 85, 224, 0.6); }
+.send.ready { background: var(--blue); color: #fff; box-shadow: 0 0 16px rgba(61, 85, 224, 0.28); }
+.send:disabled { opacity: 0.4; cursor: default; }
 
 .hint {
   margin: 8px 8px 0;

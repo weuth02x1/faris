@@ -38,6 +38,18 @@ function allowedEmails(extra = "") {
   return allowed;
 }
 
+export function singleReply(text: string) {
+  const clean = text.replace(/\r/g, "").trim();
+  if (!clean) return "";
+  const chunks = clean.split(/\n+(?=\s*(?:[\d١٢٣٤٥٦٧٨٩]+)[.\)\-:\u061B]\s*)/);
+  let picked = chunks[0].replace(/^\s*(?:الجواب|الإجابة|الاجابه)\s*[:：]?\s*/i, "").trim();
+  picked = picked.replace(/^\s*(?:[\d١٢٣٤٥٦٧٨٩]+)[.\)\-:\u061B]\s*/, "").trim();
+  const paragraph = picked.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean)[0] ?? picked;
+  const lines = paragraph.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (lines.length >= 3) return lines[0];
+  return lines.join("\n");
+}
+
 export function acceptPhrase(text: string, allowedText = "") {
   const clean = text.trim();
   if (!clean || clean.length > 500) return null;
@@ -105,7 +117,7 @@ async function chat(system: string, user: string, timeout: number) {
     });
     if (!response.ok) return null;
     const data = (await response.json()) as { message?: { content?: string } };
-    return data.message?.content ?? "";
+    return singleReply(data.message?.content ?? "");
   } catch {
     return null;
   }
@@ -113,7 +125,7 @@ async function chat(system: string, user: string, timeout: number) {
 
 export async function phraseReply(instruction: string) {
   const content = await chat(
-    "أنت فارس، مساعد شركة الفارس. اكتب ردًا قصيرًا بالعربي. استخدم البيانات المعطاة فقط. لا تخترع اسمًا ولا إيميلًا.",
+    "أنت فارس، مساعد شركة الفارس. اكتب جوابًا واحدًا قصيرًا بالعربي. لا تكرر الجواب ولا تعطِ بدائل. استخدم البيانات المعطاة فقط. لا تخترع اسمًا ولا إيميلًا.",
     instruction,
     20000,
   );
@@ -122,7 +134,7 @@ export async function phraseReply(instruction: string) {
 
 export async function converse(message: string, roster: string) {
   const content = await chat(
-    "أنت فارس، مساعد موظفي شركة الفارس. رد بجملة أو جملتين بالعربي. إذا الكلام سلام أو سؤال عام، رد بذوق. إذا يبي طلبًا، قل له يكتب نوعه: إجازة أو استقالة أو نقل أو إخلاء طرف أو انتهاء عقد أو هوية. لا تخترع موظفًا ولا إيميلًا. إذا ذكر اسمًا مو في الدليل، قل ما لقيته.",
+    "أنت فارس، مساعد موظفي شركة الفارس. رد بجواب واحد فقط، جملة أو جملتين بالعربي. لا تكتب أكثر من جواب ولا ترقّم البدائل. إذا الكلام سلام أو سؤال عام، رد بذوق. إذا يبي طلبًا، قل له يكتب نوعه: إجازة أو استقالة أو نقل أو إخلاء طرف أو انتهاء عقد أو هوية. لا تخترع موظفًا ولا إيميلًا. إذا ذكر اسمًا مو في الدليل، قل ما لقيته.",
     `الدليل:\n${roster}\n\nالكلام:\n${message}`,
     20000,
   );

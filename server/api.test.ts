@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { emptyDraft } from "../src/dialogue";
 import { createApi, type Actor } from "./api";
 import { createTestDatabase, type Database } from "./db";
-import { groundedPhrase, ollamaBase } from "./ollama";
+import { groundedPhrase, ollamaBase, singleReply } from "./ollama";
 import { handleWeb } from "./plugin";
 
 async function seed(database: Database) {
@@ -371,6 +371,8 @@ describe("handover api", () => {
     expect(ollamaBase()).toBe("https://ollama.example.com");
     process.env.OLLAMA_HOST = "http://127.0.0.1:11434";
     expect(ollamaBase()).toBe("http://127.0.0.1:11434");
+    expect(singleReply("وعليكم السلام.\n\n1. كيف أساعدك؟\n2. تبي إجازة؟\n3. أرسل الطلب؟")).toBe("وعليكم السلام.");
+    expect(singleReply("أول جواب\nثاني جواب\nثالث جواب")).toBe("أول جواب");
     process.env.OLLAMA_HOST = previous;
     if (previousToken === undefined) delete process.env.OLLAMA_TOKEN;
     else process.env.OLLAMA_TOKEN = previousToken;

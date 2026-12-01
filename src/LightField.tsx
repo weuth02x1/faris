@@ -42,7 +42,7 @@ export function LightField({ on, burst }: { on: boolean; burst: number }) {
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       gap = width < 600 ? 9 : 11;
       points = [];
-      for (let y = height * 0.45; y < height + gap; y += gap) {
+      for (let y = height * 0.78; y < height + gap; y += gap) {
         for (let x = (Math.round(y / gap) % 2) * (gap / 2); x < width + gap; x += gap) {
           points.push({ x, y });
         }
@@ -73,10 +73,10 @@ export function LightField({ on, burst }: { on: boolean; burst: number }) {
         }
         value = Math.min(1.3, value + pulseRef.current * 0.5);
         if (value < 0.08) continue;
-        const size = 0.6 + 2.4 * value;
+        const size = 0.45 + 1.5 * value;
         const color =
           COLS[point.x / width > 0.86 ? 4 : Math.min(3, Math.floor((point.x / width) * 3.2 + (value > 1 ? 1 : 0)))];
-        ctx!.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},${Math.min(1, 0.2 + value * 0.7)})`;
+        ctx!.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},${Math.min(0.22, 0.03 + value * 0.12)})`;
         ctx!.beginPath();
         ctx!.moveTo(point.x, point.y - size);
         ctx!.lineTo(point.x + size, point.y);
