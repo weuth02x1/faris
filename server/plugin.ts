@@ -163,6 +163,13 @@ export async function handleWeb(request: Request) {
   }
 }
 
+function clientAddress(headers: Record<string, string>) {
+  const real = headers["x-real-ip"]?.trim() ?? "";
+  if (real) return real;
+  const forwarded = (headers["x-forwarded-for"] ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+  return forwarded[0] ?? "";
+}
+
 async function respond(request: Request) {
   const plugin = handoverApi();
   const url = new URL(request.url);
@@ -175,7 +182,7 @@ async function respond(request: Request) {
   req.method = request.method;
   req.url = `${url.pathname}${url.search}`;
   req.headers = headers;
-  req.socket = { remoteAddress: "" } as IncomingMessage["socket"];
+  req.socket = { remoteAddress: clientAddress(headers) } as IncomingMessage["socket"];
   let status = 200;
   let payload = "";
   const responseHeaders = new Headers();
