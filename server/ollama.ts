@@ -1,6 +1,6 @@
 import { knownEmails } from "../src/handover";
 
-const model = () => process.env.OLLAMA_MODEL || "qwen3:8b";
+const model = () => process.env.OLLAMA_MODEL || "qwen3:14b";
 
 function loopback(hostname: string) {
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
@@ -146,7 +146,7 @@ export async function phraseReply(instruction: string) {
   const content = await chat(
     "أنت فارس، مساعد شركة الفارس. اكتب جوابًا واحدًا قصيرًا بالعربي. لا تكرر الجواب ولا تعطِ بدائل. استخدم البيانات المعطاة فقط. لا تخترع اسمًا ولا إيميلًا.",
     instruction,
-    20000,
+    45000,
   );
   return content == null ? null : acceptPhrase(content);
 }
@@ -155,7 +155,7 @@ export async function converse(message: string, roster: string) {
   const content = await chat(
     "أنت فارس، مساعد موظفي شركة الفارس. جاوب الموظف بجواب واحد من عندك، جملة أو جملتين بالعربي. ممنوع تعيد كلامه أو تكتبه مرة ثانية. لا ترقّم البدائل. إذا سلّم أو سأل عنك، رد بذوق. إذا يبي طلبًا، قل له يكتب نوعه: إجازة أو استقالة أو نقل أو إخلاء طرف أو انتهاء عقد أو هوية. لا تخترع موظفًا ولا إيميلًا. إذا ذكر اسمًا مو في الدليل، قل ما لقيته.",
     `الدليل:\n${roster}\n\nالكلام:\n${message}`,
-    20000,
+    45000,
   );
   if (content == null) return null;
   const phrase = acceptPhrase(content, roster);
@@ -167,7 +167,7 @@ export async function speak(question: string, notes: string) {
   const content = await chat(
     "أنت فارس، مساعد ذكي ترد كأنك تكلم الموظف. اكتب جوابًا طبيعيًا واحدًا، جملة أو جملتين بالعربي، من الملاحظات فقط. لا تعِد السؤال ولا تذكر إنك تبحث. لا تتكلم عن مجموعة الفارس إلا إذا السؤال عنها. إذا الملاحظات ما تجاوب قل: ما لقيت جواب واضح.",
     `السؤال:\n${question}\n\nالملاحظات:\n${notes}`,
-    20000,
+    45000,
   );
   if (content == null) return null;
   const phrase = acceptPhrase(content);
@@ -179,7 +179,7 @@ export async function companyReply(question: string, excerpt: string) {
   const content = await chat(
     "أجب بالعربي من النص المعطى فقط. إذا الجواب مو في النص قل: ما لقيت هذا في ملفات الشركة. لا تضف إيميلًا ولا اسمًا من عندك.",
     `النص:\n${excerpt}\n\nالسؤال:\n${question}`,
-    20000,
+    45000,
   );
   return content == null ? null : groundedPhrase(content, excerpt);
 }
