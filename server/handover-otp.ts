@@ -38,34 +38,16 @@ export async function verifyHandoverCode(email: string, code: string) {
       method: "POST",
       signal: AbortSignal.timeout(8000),
       headers: authHeaders(auth.key),
-      body: JSON.stringify({ type: "signup", email, token: code }),
+      body: JSON.stringify({ type: "email", email, token: code }),
     });
     if (!response.ok) {
       console.error(JSON.stringify({ mail: "handover_verify_rejected", status: response.status, detail: (await response.text()).slice(0, 300) }));
       return false;
     }
-    const body = (await response.json().catch(() => null)) as { user?: { id?: unknown } } | null;
-    const userId = typeof body?.user?.id === "string" ? body.user.id : "";
-    if (userId) await deleteHandoverUser(auth, userId);
     return true;
   } catch (error) {
     console.error(JSON.stringify({ mail: "handover_verify_failed", detail: error instanceof Error ? error.message : "unknown" }));
     return false;
-  }
-}
-
-async function deleteHandoverUser(auth: { url: string; key: string }, userId: string) {
-  try {
-    const response = await fetch(`${auth.url}/auth/v1/admin/users/${userId}`, {
-      method: "DELETE",
-      signal: AbortSignal.timeout(8000),
-      headers: authHeaders(auth.key),
-    });
-    if (!response.ok) {
-      console.error(JSON.stringify({ mail: "handover_cleanup_rejected", status: response.status }));
-    }
-  } catch (error) {
-    console.error(JSON.stringify({ mail: "handover_cleanup_failed", detail: error instanceof Error ? error.message : "unknown" }));
   }
 }
 
