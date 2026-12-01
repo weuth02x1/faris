@@ -59,6 +59,10 @@ describe("side-project dialogue", () => {
     expect(socialReply("السلام عليكم")).toContain("وعليكم السلام");
     expect(socialReply("كيف حالك")).toContain("بخير");
     expect(socialReply("صباح الخير")).toBe("صباح النور.");
+    expect(socialReply("الو")).toBe("هلا، تفضل.");
+    expect(socialReply("كيفك")).toContain("بخير");
+    expect(socialReply("شفيك تردد")).toContain("آسف");
+    expect(socialReply("شفيك تردد")).not.toContain("ترد");
     expect(socialReply("وش ساعات الدوام؟")).toBeNull();
     const result = turn(emptyDraft(), "السلام عليكم", people);
     expect(result.draft.intent).toBeNull();

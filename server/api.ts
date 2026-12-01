@@ -714,11 +714,9 @@ export function createApi(
       }
       const hello = socialReply(message);
       if (hello) {
-        const roster = active.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
-        const spoken = await converse(message, roster);
         return {
           status: 200,
-          body: { draft, say: spoken ?? hello, ready: draft ? missing(draft) === null : false, choices: [], engine: spoken ? "ollama" : "rules" },
+          body: { draft, say: hello, ready: draft ? missing(draft) === null : false, choices: [], engine: "rules" },
         };
       }
       if (!started && policyQuestion(message)) {

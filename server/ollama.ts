@@ -50,6 +50,25 @@ export function singleReply(text: string) {
   return lines.join("\n");
 }
 
+export function isEcho(reply: string, message: string) {
+  const bare = (value: string) =>
+    value
+      .trim()
+      .replace(/[أإآ]/g, "ا")
+      .replace(/ة/g, "ه")
+      .replace(/ى/g, "ي")
+      .replace(/[^\p{L}\p{N}\s]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  const said = bare(reply);
+  const heard = bare(message);
+  if (!said || !heard) return true;
+  if (said === heard) return true;
+  if (said.includes(heard) && said.length <= heard.length + 6) return true;
+  if (heard.includes(said) && heard.length <= said.length + 6) return true;
+  return false;
+}
+
 export function acceptPhrase(text: string, allowedText = "") {
   const clean = text.trim();
   if (!clean || clean.length > 500) return null;
@@ -134,11 +153,14 @@ export async function phraseReply(instruction: string) {
 
 export async function converse(message: string, roster: string) {
   const content = await chat(
-    "أنت فارس، مساعد موظفي شركة الفارس. رد بجواب واحد فقط، جملة أو جملتين بالعربي. لا تكتب أكثر من جواب ولا ترقّم البدائل. إذا الكلام سلام أو سؤال عام، رد بذوق. إذا يبي طلبًا، قل له يكتب نوعه: إجازة أو استقالة أو نقل أو إخلاء طرف أو انتهاء عقد أو هوية. لا تخترع موظفًا ولا إيميلًا. إذا ذكر اسمًا مو في الدليل، قل ما لقيته.",
+    "أنت فارس، مساعد موظفي شركة الفارس. جاوب الموظف بجواب واحد من عندك، جملة أو جملتين بالعربي. ممنوع تعيد كلامه أو تكتبه مرة ثانية. لا ترقّم البدائل. إذا سلّم أو سأل عنك، رد بذوق. إذا يبي طلبًا، قل له يكتب نوعه: إجازة أو استقالة أو نقل أو إخلاء طرف أو انتهاء عقد أو هوية. لا تخترع موظفًا ولا إيميلًا. إذا ذكر اسمًا مو في الدليل، قل ما لقيته.",
     `الدليل:\n${roster}\n\nالكلام:\n${message}`,
     20000,
   );
-  return content == null ? null : acceptPhrase(content, roster);
+  if (content == null) return null;
+  const phrase = acceptPhrase(content, roster);
+  if (!phrase || isEcho(phrase, message)) return null;
+  return phrase;
 }
 
 export async function companyReply(question: string, excerpt: string) {
