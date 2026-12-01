@@ -356,8 +356,9 @@ export function createApi(
     if (!email) return { status: 400, body: { error: "لا، الإيميل لازم يكون من الفارس." } };
     const codeKey = `code:${email}`;
     const locked = await database.query<Row>("select locked_until from login_attempts where viewer_sub = $1 and locked_until > now()", [codeKey]);
-    if (locked[0]) return { status: 429, body: { error: "حاولي بعد قليل." } };
+    if (locked[0]) return { status: 429, body: { error: "حاولي بعد ربع ساعة." } };
     const bucket = createHash("sha256").update(source || "local").digest("hex").slice(0, 16);
+    const codeSendId = id();
     const reserved = await database.transaction(async (query) => {
       await query("select pg_advisory_xact_lock(hashtext($1))", ["faris-code-sends"]);
       const counts = await query<Row>(
@@ -370,12 +371,16 @@ export function createApi(
         [email, bucket],
       );
       const row = counts[0] ?? {};
-      if (Number(row.recent ?? 0) >= 3 || Number(row.day ?? 0) >= 6 || Number(row.hour ?? 0) >= 40 || Number(row.bucket ?? 0) >= 8) return false;
-      await query("insert into code_sends (id, email, source) values ($1,$2,$3)", [id(), email, bucket]);
+      if (Number(row.recent ?? 0) >= 3) return "soon";
+      if (Number(row.day ?? 0) >= 20) return "day";
+      if (Number(row.hour ?? 0) >= 40 || Number(row.bucket ?? 0) >= 8) return "hour";
+      await query("insert into code_sends (id, email, source) values ($1,$2,$3)", [codeSendId, email, bucket]);
       await query("delete from code_sends where created_at < now() - interval '1 day'");
-      return true;
+      return "ok";
     });
-    if (!reserved) return { status: 429, body: { error: "حاولي بعد قليل." } };
+    if (reserved === "soon") return { status: 429, body: { error: "حاولي بعد ربع ساعة." } };
+    if (reserved === "day") return { status: 429, body: { error: "وصل حد رموز اليوم. حاولي بكرة." } };
+    if (reserved !== "ok") return { status: 429, body: { error: "حاولي بعد قليل." } };
     const codeId = id();
     await database.query("delete from email_codes where lower(email) = lower($1) or created_at < now() - interval '1 day'", [email]);
     if (handoverOtpEnabled()) {
@@ -385,6 +390,7 @@ export function createApi(
       );
       if (!(await sendHandoverCode(email))) {
         await database.query("delete from email_codes where id = $1", [codeId]);
+        await database.query("delete from code_sends where id = $1", [codeSendId]);
         return { status: 503, body: { error: "تعذر إرسال الرمز الآن." } };
       }
       return { status: 200, body: { ok: true } };
@@ -398,6 +404,7 @@ export function createApi(
     const delivery = await deliver(email, code);
     if (delivery !== "sent") {
       await database.query("delete from email_codes where id = $1", [codeId]);
+      await database.query("delete from code_sends where id = $1", [codeSendId]);
       return { status: 503, body: { error: "تعذر إرسال الرمز الآن." } };
     }
     return { status: 200, body: { ok: true } };
