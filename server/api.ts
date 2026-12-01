@@ -14,6 +14,7 @@ import {
 import { canManageFiles, canManagePeople, companyEmail, roleOf } from "./access";
 import { type Database, shared } from "./db";
 import { answerFromFiles, policyQuestion } from "./knowledge";
+import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
 import { companyReply, converse, ollamaStatus, phraseReply } from "./ollama";
@@ -101,6 +102,17 @@ export function createApi(
   const link = options.shared ?? companyShared;
   let syncedUntil = 0;
   let sharedHandovers: LeaveRequest[] = [];
+
+  async function ensureCompanyFiles() {
+    for (const file of companyFiles) {
+      await database.query(
+        `insert into company_files (id, name, body, uploaded_by)
+         values ($1,$2,$3,null)
+         on conflict (id) do nothing`,
+        [file.id, file.name, file.body],
+      );
+    }
+  }
 
   async function people() {
     await syncShared();
@@ -654,6 +666,7 @@ export function createApi(
 
     if (method === "GET" && parsed.pathname === "/api/files") {
       if (!employee) return companyOnly;
+      await ensureCompanyFiles();
       const rows = await database.query<Row>("select id, name from company_files order by created_at limit 40");
       return { status: 200, body: rows.map((row) => ({ id: String(row.id), name: String(row.name) })) };
     }
@@ -694,6 +707,11 @@ export function createApi(
           draft?.identityFor ||
           draft?.identityReason,
       );
+      const about = companyAnswer(message);
+      if (about) {
+        await ensureCompanyFiles();
+        return { status: 200, body: { draft, say: about, ready: draft ? missing(draft) === null : false, choices: [], engine: "files" } };
+      }
       const hello = socialReply(message);
       if (hello) {
         const roster = active.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";

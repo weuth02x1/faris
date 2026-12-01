@@ -281,6 +281,15 @@ describe("handover api", () => {
     const unknown = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش لون المبنى؟" }, admin);
     expect((unknown.body as { say: string }).say).toContain("ما لقيت");
 
+    const name = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش اسمك" }, admin);
+    expect((name.body as { say: string }).say).toContain("فارس");
+    expect((name.body as { say: string }).say).not.toContain("ما لقيت");
+    const companies = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش أنواع شركات الفارس" }, admin);
+    expect((companies.body as { say: string }).say).toContain("تأجير السيارات");
+    expect((companies.body as { say: string }).say).toContain("الورق");
+    const files = (await dispatch("GET", "/api/files", undefined, admin)).body as { name: string }[];
+    expect(files.some((file) => file.name.includes("مجموعة الفارس"))).toBe(true);
+
     const hello = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "السلام عليكم" }, admin);
     expect((hello.body as { say: string; draft: { intent: string | null } }).say).toContain("وعليكم السلام");
     expect((hello.body as { draft: { intent: string | null } }).draft.intent).toBeNull();
