@@ -469,6 +469,11 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
     setChats((list) => [chat, ...list.filter((item) => item.id !== id)].slice(0, 30));
   }
 
+  function wantsSend(value: string) {
+    const folded = value.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+    return folded.length <= 30 && /ارسل/.test(folded);
+  }
+
   async function say(value: string) {
     const clean = value.trim();
     const names = pending.map((file) => file.name);
@@ -482,6 +487,16 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
     setText("");
     setPending([]);
     setFocused(true);
+    if (ready && wantsSend(clean) && (draft.recipientEmail || draft.recipientId)) {
+      setBubbles([...bubbles, { from: "user", text: clean }]);
+      try {
+        await submitLeave();
+      } finally {
+        chatLock.current = false;
+        fieldRef.current?.focus();
+      }
+      return;
+    }
     const shown: Bubble[] = [
       ...bubbles,
       { from: "user", text: clean, files: names },
@@ -799,7 +814,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
                   </div>
                 ))}
               </dl>
-              {ready && !handedOff && draft.intent === "vacation" && (draft.recipientId || draft.recipientEmail) && (
+              {ready && !handedOff && (draft.recipientId || draft.recipientEmail) && (
                 <div className="actions">
                   <button type="button" className="solid" disabled={sending} onClick={() => submitLeave()}>
                     {draft.recipientEmail && !draft.recipientId

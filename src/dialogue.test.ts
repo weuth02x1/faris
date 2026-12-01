@@ -90,6 +90,12 @@ describe("side-project dialogue", () => {
     expect(ready.say).toContain("توافق");
   });
 
+  it("reads a clearance even when the word is shortened", () => {
+    const result = turn(emptyDraft(), "ابي اطلب أخلد طرف", people);
+    expect(result.draft.intent).toBe("clearance");
+    expect(result.draft.recipientName).toBeNull();
+  });
+
   it("keeps an unfamiliar request as a draft instead of sending it", () => {
     const result = turn(emptyDraft(), "أبي طلب طابعة جديدة للقسم", people);
     expect(result.draft.intent).toBe("other");

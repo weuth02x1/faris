@@ -50,7 +50,7 @@ const intentWords: [Intent, string[]][] = [
   ["vacation", ["اجازه", "vacation"]],
   ["resignation", ["استقاله"]],
   ["transfer", ["نقل"]],
-  ["clearance", ["اخلاء"]],
+  ["clearance", ["اخلاء", "اخلد", "اخلا طرف"]],
   ["contract_end", ["انتهاء العقد", "نهايه العقد"]],
   ["identity", ["هويه"]],
 ];
@@ -293,7 +293,8 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     const email = grabEmail(saying);
     const name = clean(saying.replace(email ?? "", " ")).replace(/\s+/g, " ").trim();
     if (email) next.recipientEmail = email;
-    if (name.length >= 2 && name.length <= 80 && !/@/.test(name) && !next.recipientName) next.recipientName = name;
+    const called = name.length >= 2 && name.length <= 40 && !/@/.test(name) && !looksLikeRequest(name) ? name : "";
+    if (called && !next.recipientName) next.recipientName = called;
   }
   if (!next.intent && looksLikeRequest(saying) && !isSmallTalk(saying)) {
     next.intent = "other";

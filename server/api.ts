@@ -17,7 +17,7 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { companyReply, converse, ollamaStatus, phraseReply } from "./ollama";
+import { companyReply, converse, ollamaStatus } from "./ollama";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
 
@@ -738,8 +738,7 @@ export function createApi(
         const say = spoken ?? "ما قدرت أفهم الطلب. اكتب نوعه: إجازة، استقالة، نقل، إخلاء طرف، انتهاء عقد، أو هوية.";
         return { status: 200, body: { draft: result.draft, say, ready: false, choices: [], engine: spoken ? "ollama" : "rules" } };
       }
-      const phrased = await phraseReply(`قل للموظف هذا الرد بالمعنى نفسه، باختصار:\n${result.say}`);
-      return { status: 200, body: { ...result, say: phrased ?? result.say, engine: phrased ? "ollama" : "rules" } };
+      return { status: 200, body: { ...result, engine: "rules" } };
     }
 
     if (method === "POST" && parsed.pathname === "/api/requests") {
@@ -756,8 +755,11 @@ export function createApi(
           const count = await database.query<Row>("select count(*)::int as count from employees");
           if (Number(count[0]?.count ?? 0) >= 80) return { status: 429, body: { error: "وصل حد حسابات الشركة." } };
           const given = clip(payload.recipientName, 80);
-          const split = given.match(/^(.*?)\s+قسم\s+(.+)$/);
-          const name = (split ? split[1] : given || namedEmail.split("@")[0].replace(/[._-]+/g, " ")).trim();
+          const foldedName = given.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه");
+          const requestName = /(ابي|ابغى|اطلب|اخلد|اخلا|اجازه)/.test(foldedName);
+          const split = !requestName ? given.match(/^(.*?)\s+قسم\s+(.+)$/) : null;
+          const localName = namedEmail.split("@")[0].replace(/[._-]+/g, " ").trim();
+          const name = (split ? split[1] : requestName ? localName : given || localName).trim();
           const department = (split ? split[2] : "الفارس").trim() || "الفارس";
           if (name.length < 2) return { status: 400, body: { error: "اكتبي اسمها مع الإيميل." } };
           const personId = id();
@@ -787,10 +789,10 @@ export function createApi(
       }
       const input = {
         recipientId,
-        start: clip(payload.start, 80) || null,
-        end: clip(payload.end, 80) || null,
+        start: clip(payload.start, 80) || "غير محدد",
+        end: clip(payload.end, 80) || "غير محدد",
         tasks: clip(payload.tasks, 2000) || null,
-        leftover: clip(payload.leftover, 2000) || null,
+        leftover: clip(payload.leftover, 2000) || "ولا شي",
       };
       const checked = checkLeave(input, { id: employee.id, email: employee.email }, active);
       if ("error" in checked) return { status: 400, body: { error: checked.error } };
@@ -838,7 +840,6 @@ export function createApi(
       const href = `/approve/${request.token}`;
       const link = parsed.hostname === "faris.local" ? href : `${parsed.origin}${href}`;
       const letter = assigneeLetter(request, checked.assignee, requesterOf(request, list));
-      const written = await phraseReply(`اكتب إيميلًا قصيرًا بهذا المحتوى، واسألها هل توافقين، واذكر الرابط ${link}:\n${letter}`);
       const requester = requesterOf(request, list);
       const deliveries = await saveMails([
         {
@@ -846,8 +847,8 @@ export function createApi(
           requestId: request.id,
           to: checked.assignee.email,
           toName: checked.assignee.name,
-          subject: `مهام انسندت لك أثناء إجازة ${requester.name}`,
-          body: written ?? `${letter}\n\nالرابط: ${link}`,
+          subject: `مهام انسندت لك من ${requester.name}`,
+          body: `${letter}\n\nالرابط: ${link}`,
           href,
           createdAt: now,
         },
