@@ -281,6 +281,12 @@ describe("handover api", () => {
     const unknown = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش لون المبنى؟" }, admin);
     expect((unknown.body as { say: string }).say).toContain("ما لقيت");
 
+    const hello = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "السلام عليكم" }, admin);
+    expect((hello.body as { say: string; draft: { intent: string | null } }).say).toContain("وعليكم السلام");
+    expect((hello.body as { draft: { intent: string | null } }).draft.intent).toBeNull();
+    const mood = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "كيف حالك" }, admin);
+    expect((mood.body as { say: string }).say).toContain("بخير");
+
     const leave = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "أبي إجازة" }, admin);
     expect((leave.body as { draft: { intent: string } }).draft.intent).toBe("vacation");
     expect((await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش ساعات الدوام؟" }, stranger)).status).toBe(403);

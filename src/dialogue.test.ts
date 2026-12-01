@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDraft, personLabel, turn, type Person } from "./dialogue";
+import { emptyDraft, personLabel, socialReply, turn, type Person } from "./dialogue";
 
 const people: Person[] = [
   { id: "peer", name: "زميل", department: "التشغيل" },
@@ -56,6 +56,10 @@ describe("side-project dialogue", () => {
   });
 
   it("answers a greeting without opening a request", () => {
+    expect(socialReply("السلام عليكم")).toContain("وعليكم السلام");
+    expect(socialReply("كيف حالك")).toContain("بخير");
+    expect(socialReply("صباح الخير")).toBe("صباح النور.");
+    expect(socialReply("وش ساعات الدوام؟")).toBeNull();
     const result = turn(emptyDraft(), "السلام عليكم", people);
     expect(result.draft.intent).toBeNull();
     expect(result.ready).toBe(false);

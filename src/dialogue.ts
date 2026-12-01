@@ -113,9 +113,22 @@ function clean(value: string) {
 }
 
 export function isSmallTalk(text: string) {
+  return socialReply(text) !== null;
+}
+
+export function socialReply(text: string) {
   const folded = fold(text);
-  if (folded.length > 48) return false;
-  return /^(السلام|سلام|هلا|اهلا|مرحبا|صباح الخير|مساء الخير|كيف الحال|كيفك|شلونك|شكرا|يعطيك العافيه)/.test(folded);
+  if (folded.length < 2 || folded.length > 60) return null;
+  if (looksLikeRequest(text) || findIntent(text)) return null;
+  if (/(دوام|راتب|سياسه|ملف|اجاز)/.test(folded)) return null;
+  if (/سلام/.test(folded)) return "وعليكم السلام ورحمة الله وبركاته.";
+  if (/(كيف الحال|كيفك|كيف حالك|شلونك|شخبارك|وش اخبار|اخبار|علومك)/.test(folded)) return "بخير، الحمد لله. كيفك؟";
+  if (/صباح/.test(folded)) return "صباح النور.";
+  if (/مساء/.test(folded)) return "مساء النور.";
+  if (/(شكر|تسلم|يعطيك العافيه|الله يعافيك)/.test(folded)) return "العفو، حياك الله.";
+  if (/^(هلا|اهلا|اهلين|مرحبا|يا هلا|هاي|hello|hi)\b/.test(folded) || /هلا والله/.test(folded)) return "هلا والله.";
+  if (/^(تمام|الحمد ?لله|بخير)$/.test(folded)) return "الله يديمها.";
+  return null;
 }
 
 function looksLikeRequest(text: string) {

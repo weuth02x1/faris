@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { emptyDraft, isSmallTalk, turn, type Draft } from "../src/dialogue";
+import { missing, socialReply, turn, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -694,6 +694,15 @@ export function createApi(
           draft?.identityFor ||
           draft?.identityReason,
       );
+      const hello = socialReply(message);
+      if (hello) {
+        const roster = active.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
+        const spoken = await converse(message, roster);
+        return {
+          status: 200,
+          body: { draft, say: spoken ?? hello, ready: draft ? missing(draft) === null : false, choices: [], engine: spoken ? "ollama" : "rules" },
+        };
+      }
       if (!started && policyQuestion(message)) {
         const rows = await database.query<Row>("select name, body from company_files order by created_at limit 40");
         const files = rows.map((row) => ({ name: String(row.name), body: String(row.body) }));
@@ -704,12 +713,6 @@ export function createApi(
         return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
       }
       const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
-      if (isSmallTalk(message)) {
-        const roster = people.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
-        const spoken = await converse(message, roster);
-        const say = spoken ?? "وعليكم السلام. اكتب طلبك: إجازة، استقالة، نقل، إخلاء طرف، انتهاء عقد، أو هوية.";
-        return { status: 200, body: { draft: emptyDraft(), say, ready: false, choices: [], engine: spoken ? "ollama" : "rules" } };
-      }
       const result = turn(draft, message, people);
       if (!started && !result.draft.intent) {
         const roster = people.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
