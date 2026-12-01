@@ -1,3 +1,5 @@
+import { companyDomain } from "./directory";
+
 export type Intent =
   | "vacation"
   | "resignation"
@@ -20,6 +22,7 @@ export type Field =
   | "tasks"
   | "leftover"
   | "recipientId"
+  | "recipientEmail"
   | "identityFor"
   | "identityReason";
 
@@ -30,6 +33,8 @@ export type Draft = {
   tasks: string | null;
   leftover: string | null;
   recipientId: string | null;
+  recipientName: string | null;
+  recipientEmail: string | null;
   identityFor: string | null;
   identityReason: string | null;
 };
@@ -58,6 +63,8 @@ export function emptyDraft(): Draft {
     tasks: null,
     leftover: null,
     recipientId: null,
+    recipientName: null,
+    recipientEmail: null,
     identityFor: null,
     identityReason: null,
   };
@@ -124,6 +131,12 @@ function findIntent(text: string): Intent | null {
   return null;
 }
 
+function grabEmail(text: string) {
+  const domain = companyDomain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = text.match(new RegExp(`[a-z0-9._-]+@${domain}`, "i"));
+  return match ? match[0].toLowerCase().replace(/\.+$/, "") : null;
+}
+
 function findPerson(text: string, people: Person[]): string | null {
   const folded = fold(text);
   for (const person of people) {
@@ -177,6 +190,11 @@ function needed(intent: Intent): Field[] {
 export function missing(draft: Draft): Field | null {
   if (!draft.intent) return "intent";
   for (const field of needed(draft.intent)) {
+    if (field === "recipientId") {
+      if (draft.recipientId || draft.recipientEmail) continue;
+      if (draft.recipientName) return "recipientEmail";
+      return "recipientId";
+    }
     if (!draft[field]) return field;
   }
   return null;
@@ -203,6 +221,10 @@ function question(draft: Draft, field: Field) {
       return "وش الباقي على هالمهمة؟";
     case "recipientId":
       return "لمين يروح الطلب؟ الاسم ومعه القسم.";
+    case "recipientEmail":
+      return draft.recipientName
+        ? `حطي إيميل ${draft.recipientName}. أرسل لها إن فيه مهام انسندت لها وأسألها إذا توافق.`
+        : "حطي إيميلها. أرسل لها إن فيه مهام انسندت لها وأسألها إذا توافق.";
     case "identityFor":
       return "الهوية لمين؟";
     case "identityReason":
@@ -212,6 +234,10 @@ function question(draft: Draft, field: Field) {
 
 function summary(draft: Draft, people: Person[]) {
   const who = people.find((person) => person.id === draft.recipientId);
+  if (!who && draft.recipientEmail) {
+    const name = draft.recipientName || draft.recipientEmail;
+    return `مسودة ${intentLabel(draft.intent!)} جاهزة. أرسل إلى ${name} على ${draft.recipientEmail} إن المهام انسندت لها، وأسألها إذا توافق. راجعها تحت ثم اضغط الإرسال.`;
+  }
   const receiver = who ? personLabel(who) : "";
   return `مسودة ${intentLabel(draft.intent!)} جاهزة${receiver ? `، وتوصل إلى ${receiver}` : ""}. راجعها تحت. ما انرسل شيء، والربط بنظام التسليم يكون لاحقاً.`;
 }
@@ -250,6 +276,12 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   } else if (person && !next.recipientId) {
     next.recipientId = person;
   }
+  if ((asked === "recipientId" || asked === "recipientEmail") && !next.recipientId) {
+    const email = grabEmail(saying);
+    const name = clean(saying.replace(email ?? "", " ")).replace(/\s+/g, " ").trim();
+    if (email) next.recipientEmail = email;
+    if (name.length >= 2 && name.length <= 80 && !/@/.test(name) && !next.recipientName) next.recipientName = name;
+  }
   if (!next.intent && looksLikeRequest(saying) && !isSmallTalk(saying)) {
     next.intent = "other";
     next.tasks = clean(saying);
@@ -265,6 +297,7 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     still === asked &&
     asked !== "intent" &&
     asked !== "recipientId" &&
+    asked !== "recipientEmail" &&
     !onlyIntent &&
     saying.length >= 2
   ) {
@@ -276,9 +309,10 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   }
 
   const field = missing(next);
+  const outside = field === "recipientEmail" && /@/.test(saying) && !grabEmail(saying);
   return {
     draft: next,
-    say: field ? question(next, field) : summary(next, people),
+    say: outside ? "الإيميل لازم يكون من الفارس. حطيه وأرسل لها المهام وأسألها إذا توافق." : field ? question(next, field) : summary(next, people),
     ready: field === null,
     choices: field === "recipientId" ? people : [],
   };

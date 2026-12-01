@@ -61,6 +61,31 @@ describe("side-project dialogue", () => {
     expect(result.ready).toBe(false);
   });
 
+  it("asks for her email when the name is outside the directory", () => {
+    const filled = {
+      ...emptyDraft(),
+      intent: "vacation" as const,
+      start: "بكرة",
+      end: "23 ديسمبر",
+      tasks: "تنظيم العمل",
+      leftover: "ولا شي",
+    };
+    const named = turn(filled, "لمياء قسم التقنيه", people);
+    expect(named.draft.recipientId).toBeNull();
+    expect(named.draft.recipientName).toBe("لمياء قسم التقنيه");
+    expect(named.say).toContain("إيميل");
+    expect(named.ready).toBe(false);
+
+    const outside = turn(named.draft, "lamia@gmail.com", people);
+    expect(outside.draft.recipientEmail).toBeNull();
+    expect(outside.say).toContain("من الفارس");
+
+    const ready = turn(named.draft, "lamia@alfarisgrp.com", people);
+    expect(ready.draft.recipientEmail).toBe("lamia@alfarisgrp.com");
+    expect(ready.ready).toBe(true);
+    expect(ready.say).toContain("توافق");
+  });
+
   it("keeps an unfamiliar request as a draft instead of sending it", () => {
     const result = turn(emptyDraft(), "أبي طلب طابعة جديدة للقسم", people);
     expect(result.draft.intent).toBe("other");

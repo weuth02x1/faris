@@ -219,6 +219,41 @@ describe("handover api", () => {
     expect(first.body).toMatchObject({ email: "staff@alfarisgrp.com", role: "employee", approved: true });
   });
 
+  it("mails a company address that is not in the directory and asks her to agree", async () => {
+    const database = await createTestDatabase();
+    await seed(database);
+    const app = createApi(database);
+    const created = await app.dispatch(
+      "POST",
+      "/api/requests",
+      {
+        recipientEmail: "lamia@alfarisgrp.com",
+        recipientName: "لمياء قسم التقنية",
+        start: "بكرة",
+        end: "23 ديسمبر",
+        tasks: "تنظيم العمل",
+        leftover: "ولا شي",
+      },
+      admin,
+    );
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      assignee: { email: "lamia@alfarisgrp.com", name: "لمياء", department: "التقنية" },
+      mailed: false,
+    });
+    const letters = await database.query<{ to_email: string; body: string }>("select to_email, body from mails");
+    const letter = letters.find((item) => item.to_email === "lamia@alfarisgrp.com");
+    expect(letter?.body).toContain("تنظيم العمل");
+    expect(letter?.body).toContain("توافقين");
+    const refused = await app.dispatch(
+      "POST",
+      "/api/requests",
+      { ...leave, recipientId: null, recipientEmail: "lamia@gmail.com" },
+      admin,
+    );
+    expect(refused.status).toBe(400);
+  });
+
   it("refuses an assignee outside the company directory", async () => {
     const { dispatch } = await api();
     const result = await dispatch("POST", "/api/requests", { ...leave, recipientId: "ghost" }, admin);

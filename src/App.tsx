@@ -70,6 +70,9 @@ function rows(draft: Draft, people: Person[]) {
   if (draft.tasks) items.push(["المهام", draft.tasks]);
   if (draft.leftover) items.push(["الباقي", draft.leftover]);
   if (who) items.push(["يوصل إلى", personLabel(who)]);
+  else if (draft.recipientName || draft.recipientEmail) {
+    items.push(["يوصل إلى", [draft.recipientName, draft.recipientEmail].filter(Boolean).join(" · ")]);
+  }
   return items;
 }
 
@@ -84,6 +87,8 @@ function asDraft(value: unknown): Draft | null {
     tasks: text("tasks"),
     leftover: text("leftover"),
     recipientId: text("recipientId"),
+    recipientName: text("recipientName"),
+    recipientEmail: text("recipientEmail"),
     identityFor: text("identityFor"),
     identityReason: text("identityReason"),
   };
@@ -530,6 +535,8 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           recipientId: draft.recipientId,
+          recipientName: draft.recipientName,
+          recipientEmail: draft.recipientEmail,
           start: draft.start,
           end: draft.end,
           tasks: draft.tasks,
@@ -538,7 +545,9 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "تعذر الإرسال");
-      const note = `انرسل الطلب إلى ${body.assignee.name} على ${body.assignee.email}. إذا وافقت، يرجع لك ثم يروح للموارد البشرية ويطلع النموذج. الرابط في البريد.`;
+      const note = body.mailed
+        ? `انرسلت إلى ${body.assignee.name} على ${body.assignee.email}. الرسالة تقول إن المهام انسندت لها وتسألها إذا توافق.`
+        : `جهزت الرسالة إلى ${body.assignee.name} على ${body.assignee.email}، بس الصندوق ما أرسلها. هي محفوظة في البريد داخل فارس.`;
       setHandedOff(true);
       setBubbles((current) => {
         const next = [...current];
@@ -781,10 +790,12 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
                   </div>
                 ))}
               </dl>
-              {ready && !handedOff && draft.intent === "vacation" && draft.recipientId && (
+              {ready && !handedOff && draft.intent === "vacation" && (draft.recipientId || draft.recipientEmail) && (
                 <div className="actions">
                   <button type="button" className="solid" disabled={sending} onClick={() => submitLeave()}>
-                    أرسلها إلى {directory.find((person) => person.id === draft.recipientId)?.name}
+                    {draft.recipientEmail && !draft.recipientId
+                      ? "أرسل لها وأسألها إذا توافق"
+                      : `أرسلها إلى ${directory.find((person) => person.id === draft.recipientId)?.name ?? draft.recipientName}`}
                   </button>
                   {sendError && <p className="warn">{sendError}</p>}
                 </div>

@@ -91,9 +91,12 @@ export function describeLeave(request: LeaveRequest, assignee: Employee, request
 
 export function assigneeLetter(request: LeaveRequest, assignee: Employee, requester: Employee) {
   return [
-    describeLeave(request, assignee, requester),
+    `${requester.name} أسند لك مهام أثناء الإجازة.`,
+    `المهام: ${request.tasks}`,
+    `الباقي: ${request.leftover}`,
+    `من ${request.start} إلى ${request.end}.`,
     "",
-    "إذا يناسبك تستلم الشغل، افتح الرابط ووافق. وإذا ما يناسبك، ارفض واكتب السبب.",
+    "هل توافقين؟ افتحي الرابط ووافقي. وإذا ما يناسبك، ارفضي واكتبي السبب.",
   ].join("\n");
 }
 

@@ -221,14 +221,17 @@ export function createApi(
   }
 
   async function saveMails(letters: Mail[]) {
+    const deliveries: string[] = [];
     for (const letter of letters) {
       const delivery = await deliverMail(letter);
+      deliveries.push(delivery);
       await database.query(
         `insert into mails (id, request_id, to_email, to_name, subject, body, href, delivery, created_at)
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
         [letter.id, letter.requestId, letter.to, letter.toName, letter.subject, letter.body.slice(0, 4000), letter.href, delivery, letter.createdAt],
       );
     }
+    return deliveries;
   }
 
   const denied = { status: 403, body: { error: "الإيميل أو كلمة المرور أو الرمز غير صحيح." } };
@@ -680,7 +683,16 @@ export function createApi(
       const draft = payload.draft as Draft;
       const message = clip(payload.text, 2000);
       const started = Boolean(
-        draft?.intent || draft?.start || draft?.end || draft?.tasks || draft?.leftover || draft?.recipientId || draft?.identityFor || draft?.identityReason,
+        draft?.intent ||
+          draft?.start ||
+          draft?.end ||
+          draft?.tasks ||
+          draft?.leftover ||
+          draft?.recipientId ||
+          draft?.recipientName ||
+          draft?.recipientEmail ||
+          draft?.identityFor ||
+          draft?.identityReason,
       );
       if (!started && policyQuestion(message)) {
         const rows = await database.query<Row>("select name, body from company_files order by created_at limit 40");
@@ -711,8 +723,49 @@ export function createApi(
 
     if (method === "POST" && parsed.pathname === "/api/requests") {
       if (!employee) return companyOnly;
+      const namedEmail = companyEmail(payload.recipientEmail);
+      if (payload.recipientEmail && !namedEmail) return { status: 400, body: { error: "الإيميل لازم يكون من الفارس." } };
+      let recipientId = typeof payload.recipientId === "string" ? payload.recipientId : null;
+      if (!recipientId && namedEmail) {
+        const existing = list.find((person) => sameEmail(person.email, namedEmail));
+        if (existing) {
+          if (!active.some((person) => person.id === existing.id)) active.push(existing);
+          recipientId = existing.id;
+        } else {
+          const count = await database.query<Row>("select count(*)::int as count from employees");
+          if (Number(count[0]?.count ?? 0) >= 80) return { status: 429, body: { error: "وصل حد حسابات الشركة." } };
+          const given = clip(payload.recipientName, 80);
+          const split = given.match(/^(.*?)\s+قسم\s+(.+)$/);
+          const name = (split ? split[1] : given || namedEmail.split("@")[0].replace(/[._-]+/g, " ")).trim();
+          const department = (split ? split[2] : "الفارس").trim() || "الفارس";
+          if (name.length < 2) return { status: 400, body: { error: "اكتبي اسمها مع الإيميل." } };
+          const personId = id();
+          const employeeNumber = String(2000 + randomInt(0, 7000));
+          const created: Employee = {
+            id: personId,
+            name,
+            email: namedEmail,
+            employeeNumber,
+            title: "موظف",
+            department,
+            managerId: null,
+            hr: false,
+            role: "employee",
+            approved: true,
+          };
+          await database.query(
+            `insert into employees (id, name, email, employee_number, title, department, manager_id, hr, role, approved, password_hash)
+             values ($1,$2,$3,$4,$5,$6,null,false,'employee',true,null)`,
+            [personId, name, namedEmail, employeeNumber, "موظف", department],
+          );
+          active.push(created);
+          list.push(created);
+          await publishPerson(created);
+          recipientId = personId;
+        }
+      }
       const input = {
-        recipientId: typeof payload.recipientId === "string" ? payload.recipientId : null,
+        recipientId,
         start: clip(payload.start, 80) || null,
         end: clip(payload.end, 80) || null,
         tasks: clip(payload.tasks, 2000) || null,
@@ -762,17 +815,18 @@ export function createApi(
         ],
       );
       const href = `/approve/${request.token}`;
+      const link = parsed.hostname === "faris.local" ? href : `${parsed.origin}${href}`;
       const letter = assigneeLetter(request, checked.assignee, requesterOf(request, list));
-      const written = await phraseReply(`اكتب إيميلًا قصيرًا بهذا المحتوى، واذكر الرابط ${href}:\n${letter}`);
+      const written = await phraseReply(`اكتب إيميلًا قصيرًا بهذا المحتوى، واسألها هل توافقين، واذكر الرابط ${link}:\n${letter}`);
       const requester = requesterOf(request, list);
-      await saveMails([
+      const deliveries = await saveMails([
         {
           id: id(),
           requestId: request.id,
           to: checked.assignee.email,
           toName: checked.assignee.name,
-          subject: `تسليم مهام أثناء إجازة ${requester.name}`,
-          body: written ?? `${letter}\n\nالرابط: ${href}`,
+          subject: `مهام انسندت لك أثناء إجازة ${requester.name}`,
+          body: written ?? `${letter}\n\nالرابط: ${link}`,
           href,
           createdAt: now,
         },
@@ -788,7 +842,7 @@ export function createApi(
         },
       ]);
       await publishRequestId(request.id);
-      return { status: 201, body: view(request, list) };
+      return { status: 201, body: { ...view(request, list), mailed: deliveries[0] === "sent" } };
     }
 
     if (method === "GET" && parts[0] === "api" && parts[1] === "approve" && parts[2]) {

@@ -5,6 +5,15 @@ import { createApi, type Actor } from "./api";
 import { blockedPath, fetchSiteAllowed, header, jsonContentType, originAllowed, readBody, securityHeaders } from "./guard";
 import { clearSessionCookie, cookieValue, sessionCookie } from "./session";
 
+function siteOrigin(req: IncomingMessage) {
+  const forwarded = header(req.headers, "x-forwarded-host") || header(req.headers, "host");
+  const host = forwarded.split(",")[0].trim().toLowerCase();
+  if (!/^[\w.-]+(?::\d+)?$/.test(host)) return "";
+  const proto = header(req.headers, "x-forwarded-proto").split(",")[0].trim() || (secureRequest(req) ? "https" : "http");
+  if (proto !== "https" && proto !== "http") return "";
+  return `${proto}://${host}`;
+}
+
 function secureRequest(req: IncomingMessage) {
   const proto = header(req.headers, "x-forwarded-proto").split(",")[0].trim();
   const origin = header(req.headers, "origin");
@@ -36,6 +45,8 @@ export function handoverApi(): {
   async function handle(req: IncomingMessage, res: ServerResponse, next: () => void) {
     const url = req.url ?? "";
     const secure = secureRequest(req);
+    const origin = siteOrigin(req);
+    const target = origin ? `${origin}${url}` : url;
     if (blockedPath(url)) {
       res.statusCode = 404;
       res.setHeader("content-type", "text/plain; charset=utf-8");
@@ -108,7 +119,7 @@ export function handoverApi(): {
           send(res, 401, { error: "سجل الدخول." }, secure);
           return;
         }
-        const opened = await api.dispatch(req.method ?? "GET", url, body, open);
+        const opened = await api.dispatch(req.method ?? "GET", target, body, open);
         send(res, opened.status, opened.body, secure);
         return;
       }
@@ -132,7 +143,7 @@ export function handoverApi(): {
         send(res, 401, { error: "سجل الدخول." }, secure);
         return;
       }
-      const result = await api.dispatch(req.method ?? "GET", url, body, staff);
+      const result = await api.dispatch(req.method ?? "GET", target, body, staff);
       send(res, result.status, result.body, secure);
     } catch (error) {
       const tooLarge = error instanceof Error && error.message === "too-large";
