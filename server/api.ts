@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { turn, type Draft } from "../src/dialogue";
+import { emptyDraft, isSmallTalk, turn, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -16,7 +16,7 @@ import { type Database, shared } from "./db";
 import { answerFromFiles, policyQuestion } from "./knowledge";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { companyReply, ollamaStatus, phraseReply } from "./ollama";
+import { companyReply, converse, ollamaStatus, phraseReply } from "./ollama";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
 
@@ -691,11 +691,20 @@ export function createApi(
         const say = polished ?? `من «${found.name}»: ${found.body}`;
         return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
       }
-      const result = turn(
-        draft,
-        message,
-        active.map((person) => ({ id: person.id, name: person.name, department: person.department })),
-      );
+      const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
+      if (isSmallTalk(message)) {
+        const roster = people.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
+        const spoken = await converse(message, roster);
+        const say = spoken ?? "وعليكم السلام. اكتب طلبك: إجازة، استقالة، نقل، إخلاء طرف، انتهاء عقد، أو هوية.";
+        return { status: 200, body: { draft: emptyDraft(), say, ready: false, choices: [], engine: spoken ? "ollama" : "rules" } };
+      }
+      const result = turn(draft, message, people);
+      if (!started && !result.draft.intent) {
+        const roster = people.map((person) => `${person.name} · ${person.department}`).join("\n") || "الدليل فاضي.";
+        const spoken = await converse(message, roster);
+        const say = spoken ?? "ما قدرت أفهم الطلب. اكتب نوعه: إجازة، استقالة، نقل، إخلاء طرف، انتهاء عقد، أو هوية.";
+        return { status: 200, body: { draft: result.draft, say, ready: false, choices: [], engine: spoken ? "ollama" : "rules" } };
+      }
       const phrased = await phraseReply(`قل للموظف هذا الرد بالمعنى نفسه، باختصار:\n${result.say}`);
       return { status: 200, body: { ...result, say: phrased ?? result.say, engine: phrased ? "ollama" : "rules" } };
     }

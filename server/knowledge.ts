@@ -50,6 +50,7 @@ function tokens(value: string) {
 
 export function policyQuestion(text: string) {
   const folded = fold(text);
+  if (/^(السلام|سلام|هلا|اهلا|مرحبا|صباح الخير|مساء الخير|كيف الحال|كيفك|شلونك|شكرا)/.test(folded)) return false;
   if (/[?؟]/.test(text)) return true;
   if (/(سياسه|صلاح|دوام|ساعات العمل|ملفات الشركه|من يدخل|من يقدر)/.test(folded)) return true;
   return /^(وش|ايش|ما هي|ماهي|كم |هل |كيف |وين |متى |ليش )/.test(folded);

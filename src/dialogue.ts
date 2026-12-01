@@ -105,6 +105,17 @@ function clean(value: string) {
   return value.replace(/^[\s،,:\-]+|[\s،,\.]+$/g, "").trim();
 }
 
+export function isSmallTalk(text: string) {
+  const folded = fold(text);
+  if (folded.length > 48) return false;
+  return /^(السلام|سلام|هلا|اهلا|مرحبا|صباح الخير|مساء الخير|كيف الحال|كيفك|شلونك|شكرا|يعطيك العافيه)/.test(folded);
+}
+
+function looksLikeRequest(text: string) {
+  const folded = ` ${fold(text)} `;
+  return /( ابي | ابغى | ابغي | اريد | احتاج | طلب | اطلب )/.test(folded);
+}
+
 function findIntent(text: string): Intent | null {
   const folded = fold(text);
   for (const [intent, words] of intentWords) {
@@ -239,7 +250,7 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   } else if (person && !next.recipientId) {
     next.recipientId = person;
   }
-  if (!next.intent && saying.length > 8) {
+  if (!next.intent && looksLikeRequest(saying) && !isSmallTalk(saying)) {
     next.intent = "other";
     next.tasks = clean(saying);
   }

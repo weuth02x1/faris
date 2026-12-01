@@ -55,6 +55,12 @@ describe("side-project dialogue", () => {
     expect(result.choices.map((person) => person.department)).toContain("الموارد");
   });
 
+  it("answers a greeting without opening a request", () => {
+    const result = turn(emptyDraft(), "السلام عليكم", people);
+    expect(result.draft.intent).toBeNull();
+    expect(result.ready).toBe(false);
+  });
+
   it("keeps an unfamiliar request as a draft instead of sending it", () => {
     const result = turn(emptyDraft(), "أبي طلب طابعة جديدة للقسم", people);
     expect(result.draft.intent).toBe("other");

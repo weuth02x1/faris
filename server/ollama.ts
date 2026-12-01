@@ -98,6 +98,15 @@ export async function phraseReply(instruction: string) {
   return content == null ? null : acceptPhrase(content);
 }
 
+export async function converse(message: string, roster: string) {
+  const content = await chat(
+    "أنت فارس، مساعد موظفي شركة الفارس. رد بجملة أو جملتين بالعربي. إذا الكلام سلام أو سؤال عام، رد بذوق. إذا يبي طلبًا، قل له يكتب نوعه: إجازة أو استقالة أو نقل أو إخلاء طرف أو انتهاء عقد أو هوية. لا تخترع موظفًا ولا إيميلًا. إذا ذكر اسمًا مو في الدليل، قل ما لقيته.",
+    `الدليل:\n${roster}\n\nالكلام:\n${message}`,
+    20000,
+  );
+  return content == null ? null : acceptPhrase(content, roster);
+}
+
 export async function companyReply(question: string, excerpt: string) {
   const content = await chat(
     "أجب بالعربي من النص المعطى فقط. إذا الجواب مو في النص قل: ما لقيت هذا في ملفات الشركة. لا تضف إيميلًا ولا اسمًا من عندك.",
