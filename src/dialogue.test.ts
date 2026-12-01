@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emptyDraft, personLabel, socialReply, turn, type Person } from "./dialogue";
+import { emptyDraft, personLabel, socialReply, spokenDates, turn, type Person } from "./dialogue";
 
 const people: Person[] = [
   { id: "peer", name: "زميل", department: "التشغيل" },
@@ -23,6 +23,24 @@ describe("side-project dialogue", () => {
     expect(result.draft.recipientId).toBe("peer");
     expect(result.say).toContain(personLabel(people[0]));
     expect(result.say).toContain("ما انرسل");
+  });
+
+  it("reads tomorrow and a return a week later", () => {
+    const clock = new Date("2026-12-01T12:00:00Z");
+    expect(spokenDates("بكره ويرجع بعد اسبوع", clock)).toEqual({
+      start: "2 ديسمبر 2026",
+      end: "9 ديسمبر 2026",
+    });
+    const first = turn(emptyDraft(), "احتاج اطلع اجازه", people);
+    expect(first.draft.intent).toBe("vacation");
+    expect(first.draft.start).toBeNull();
+    const dates = turn(first.draft, "بكره ويرجع بعد اسبوع", people);
+    expect(dates.draft.start).toMatch(/^\d+ \S+ \d{4}$/);
+    expect(dates.draft.end).toMatch(/^\d+ \S+ \d{4}$/);
+    expect(dates.draft.start).not.toContain("بكره");
+    expect(dates.say).toContain("تمام، من");
+    expect(dates.say).toContain("المهام");
+    expect(dates.say).not.toContain("تاريخ الرجوع");
   });
 
   it("asks one missing piece at a time", () => {

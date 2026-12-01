@@ -168,6 +168,83 @@ function grabRange(text: string) {
   return { start: clean(match[1]), end: clean(match[2]) };
 }
 
+const months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
+
+function riyadhDay(now: Date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Riyadh",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const pick = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+  return new Date(Date.UTC(pick("year"), pick("month") - 1, pick("day")));
+}
+
+function shiftDay(day: Date, amount: number) {
+  const next = new Date(day);
+  next.setUTCDate(next.getUTCDate() + amount);
+  return next;
+}
+
+function formatDay(day: Date) {
+  return `${day.getUTCDate()} ${months[day.getUTCMonth()]} ${day.getUTCFullYear()}`;
+}
+
+function readDay(value: string) {
+  const match = value.match(/^(\d+)\s+(\S+)\s+(\d{4})$/);
+  if (!match) return null;
+  const month = months.findIndex((name) => fold(name) === fold(match[2]));
+  if (month < 0) return null;
+  return new Date(Date.UTC(Number(match[3]), month, Number(match[1])));
+}
+
+function durationDays(text: string) {
+  const folded = fold(text).replace(/[\u064B-\u0652]/g, "");
+  if (/اسبوعين/.test(folded)) return 14;
+  if (/شهرين/.test(folded)) return 60;
+  if (/يومين/.test(folded)) return 2;
+  const counted = folded.match(/(\d+)\s*(اسابيع|اسبوع|ايام|يوم|اشهر|شهر)/);
+  if (counted) {
+    const count = Number(counted[1]);
+    if (counted[2].startsWith("اسبوع") || counted[2] === "اسابيع") return count * 7;
+    if (counted[2].startsWith("شهر") || counted[2] === "اشهر") return count * 30;
+    return count;
+  }
+  if (/اسبوع/.test(folded)) return 7;
+  if (/شهر/.test(folded)) return 30;
+  const words: [RegExp, number][] = [
+    [/ثلاث/, 3],
+    [/اربع/, 4],
+    [/خمس/, 5],
+    [/ست/, 6],
+    [/سبع/, 7],
+    [/ثمان/, 8],
+    [/عشر/, 10],
+  ];
+  if (/يوم|ايام/.test(folded)) {
+    const hit = words.find(([pattern]) => pattern.test(folded));
+    if (hit) return hit[1];
+  }
+  return null;
+}
+
+export function spokenDates(text: string, now = new Date(), startText?: string | null) {
+  const folded = fold(text).replace(/[\u064B-\u0652]/g, "");
+  let startShift: number | null = null;
+  if (/بعد بكره/.test(folded)) startShift = 2;
+  else if (/بكره|غدا|الغد/.test(folded)) startShift = 1;
+  else if (/(^| )اليوم( |$)/.test(folded)) startShift = 0;
+  const start = startShift === null ? readDay(startText ?? "") : shiftDay(riyadhDay(now), startShift);
+  const length = durationDays(folded);
+  const mentionsReturn = /(يرجع|ارجع|رجوع|لمده)/.test(folded);
+  const end = start && length !== null && (mentionsReturn || startShift !== null || Boolean(startText)) ? shiftDay(start, length) : null;
+  return {
+    start: startShift === null || !start ? undefined : formatDay(start),
+    end: end ? formatDay(end) : undefined,
+  };
+}
+
 function grabTasks(text: string, people: Person[]) {
   const match = text.match(/(?:أسلم|اسلم|اسلّم|المهمة|المهام)\s+(.+)/);
   if (!match) return null;
@@ -277,8 +354,21 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   if (intent && (next.intent === null || asked === "intent")) next.intent = intent;
 
   const range = grabRange(saying);
-  if (range.start && !next.start) next.start = range.start;
-  if (range.end && !next.end) next.end = range.end;
+  const hadStart = Boolean(next.start);
+  const hadEnd = Boolean(next.end);
+  const loose = spokenDates(saying, new Date(), next.start);
+  const start = range.start ?? loose.start;
+  const end = range.end ?? loose.end;
+  if (start && !next.start) next.start = start;
+  if (end && !next.end) next.end = end;
+  const heard =
+    (!hadStart && loose.start) || (!hadEnd && loose.end)
+      ? next.start && next.end
+        ? `تمام، من ${next.start} إلى ${next.end}. `
+        : next.start
+          ? `تمام، البداية ${next.start}. `
+          : ""
+      : "";
 
   const tasks = grabTasks(saying, people);
   if (tasks && !next.tasks) next.tasks = tasks;
@@ -330,7 +420,9 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   const outside = field === "recipientEmail" && /@/.test(saying) && !grabEmail(saying);
   return {
     draft: next,
-    say: outside ? "الإيميل لازم يكون من الفارس. حطيه وأرسل لها المهام وأسألها إذا توافق." : field ? question(next, field) : summary(next, people),
+    say: outside
+      ? "الإيميل لازم يكون من الفارس. حطيه وأرسل لها المهام وأسألها إذا توافق."
+      : `${heard}${field ? question(next, field) : summary(next, people)}`,
     ready: field === null,
     choices: field === "recipientId" ? people : [],
   };
