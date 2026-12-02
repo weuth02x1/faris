@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { missing, socialReply, turn, type Draft } from "../src/dialogue";
+import { asksWorld, cover, missing, socialReply, turn, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -721,6 +721,13 @@ export function createApi(
         return { status: 200, body: { draft, say: about, ready: draft ? missing(draft) === null : false, choices: [], engine: "files" } };
       }
       const hello = socialReply(message);
+      const full = cover(message);
+      if (full && (!hello || full.length > hello.length + 10)) {
+        return {
+          status: 200,
+          body: { draft, say: full, ready: draft ? missing(draft) === null : false, choices: [], engine: "rules" },
+        };
+      }
       if (hello) {
         return {
           status: 200,
@@ -740,6 +747,19 @@ export function createApi(
       const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
       const result = turn(draft, message, people);
       if (!started && !result.draft.intent) {
+        if (!asksWorld(message)) {
+          const spoken = await answer(message, "");
+          return {
+            status: 200,
+            body: {
+              draft,
+              say: spoken || "اقرئيها لي مرة ثانية، وأرد على كل جزء فيها.",
+              ready: false,
+              choices: [],
+              engine: spoken ? "ollama" : "rules",
+            },
+          };
+        }
         const hits = await webSearch(searchQuery(message));
         const notes = hits
           .map((hit) => cleanNote(hit.snippet))

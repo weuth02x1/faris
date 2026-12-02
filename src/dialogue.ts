@@ -112,6 +112,95 @@ function clean(value: string) {
   return value.replace(/^[\s،,:\-]+|[\s،,\.]+$/g, "").trim();
 }
 
+const chatFillers = new Set([
+  "و",
+  "يا",
+  "في",
+  "من",
+  "على",
+  "الى",
+  "الي",
+  "انت",
+  "هو",
+  "هي",
+  "وش",
+  "ايش",
+  "كيف",
+  "ليش",
+  "ما",
+  "مو",
+  "هل",
+  "بس",
+  "يعني",
+  "حق",
+  "عن",
+  "عنك",
+  "هذا",
+  "هذه",
+  "اللي",
+  "لو",
+  "سمحت",
+  "بعد",
+  "مع",
+  "او",
+  "ثم",
+  "كان",
+  "الحمد",
+  "لله",
+  "تمام",
+  "اليوم",
+]);
+
+function leftover(folded: string) {
+  return folded.split(" ").filter((word) => {
+    const bare = word.replace(/^(ال|و)/, "");
+    return word.length > 0 && !chatFillers.has(word) && !chatFillers.has(bare);
+  });
+}
+
+export function cover(text: string) {
+  const original = text.trim();
+  let folded = fold(original);
+  if (!folded || folded.length > 160 || looksLikeRequest(original) || findIntent(original)) return null;
+  const bits: string[] = [];
+  const intro = folded.match(/(?:^|\s)(?:و\s*)?(?:انا|اني|اسمي)\s+([\p{L}]{2,20})/u);
+  if (intro && !["مين", "وش", "ايش", "مو", "ابي", "ابغى", "بخير"].includes(intro[1])) {
+    bits.push(`أهلاً ${intro[1]}`);
+    folded = folded.replace(intro[0], " ");
+  }
+  if (/(اسمك|من انت|مين انت)/.test(folded)) {
+    bits.push("أنا فارس، مساعد موظفي مجموعة الفارس");
+    folded = folded.replace(/اسمك|من انت|مين انت/g, " ");
+  }
+  if (/(وظيفتك|شغلك|تقدر تسوي|تسوي)/.test(folded)) {
+    bits.push("أجهز الطلبات وأجاوب على أسئلة الشركة وعلى الأسئلة العامة");
+    folded = folded.replace(/وظيفتك|شغلك|تقدر تسوي|تسوي/g, " ");
+  }
+  if (/(كيف الحال|كيف حالك|كيفك|شلونك|شخبارك)/.test(folded)) {
+    const nick = original.match(/يا\s+([\p{L}]{2,12})/u);
+    bits.push(nick ? `بخير يا ${nick[1]}، الحمد لله` : "بخير، الحمد لله");
+    folded = folded.replace(/كيف الحال|كيف حالك|كيفك|شلونك|شخبارك/g, " ");
+    if (nick) folded = folded.replace(fold(`يا ${nick[1]}`), " ");
+  }
+  if (/(^|\s)بخير(\s|$)/.test(folded) && !bits.some((bit) => bit.includes("بخير") || bit.includes("يديمها"))) {
+    bits.push("الله يديمها");
+    folded = folded.replace(/بخير/g, " ");
+  }
+  if (/(ما تفهم|ما فهمت|تفهمني)/.test(folded)) {
+    bits.push("أقرأ الجملة كاملة، مو أول كلمة");
+    folded = folded.replace(/ما تفهم|ما فهمت|تفهمني/g, " ");
+  }
+  if (leftover(folded).length > 0 || bits.length === 0) return null;
+  if (bits.length === 1 && bits[0].startsWith("أهلاً")) return `${bits[0]}. أنا فارس.`;
+  return `${bits.join(". ")}.`;
+}
+
+export function asksWorld(text: string) {
+  const folded = ` ${fold(text)} `;
+  if (/(انت|عنك|اسمك|وظيف|شغل|تفهم|تسوي|تقدر|اسمي| انا )/.test(folded)) return false;
+  return /(مين|وش|ايش|وين|متى|كم |ليش|هل )/.test(folded);
+}
+
 export function isSmallTalk(text: string) {
   return socialReply(text) !== null;
 }

@@ -298,6 +298,9 @@ describe("handover api", () => {
     const name = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش اسمك" }, admin);
     expect((name.body as { say: string }).say).toContain("فارس");
     expect((name.body as { say: string }).say).not.toContain("ما لقيت");
+    const both = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "كيفك يا وحش وش اسمك" }, admin);
+    expect((both.body as { say: string }).say).toContain("وحش");
+    expect((both.body as { say: string }).say).toContain("فارس");
     const companies = await dispatch("POST", "/api/chat", { draft: emptyDraft(), text: "وش أنواع شركات الفارس" }, admin);
     expect((companies.body as { say: string }).say).toContain("تأجير السيارات");
     expect((companies.body as { say: string }).say).toContain("الورق");
