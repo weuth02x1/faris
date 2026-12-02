@@ -131,6 +131,9 @@ export function spokenNote(notes: string) {
   if (!text) return "";
   const sentence = text.split(/(?<=[.!?؟])\s+/).slice(0, 2).join(" ").trim();
   if (sentence.length < 20) return "";
+  if (/https?:|www\.|itunes|instagram|facebook/i.test(sentence)) return "";
+  const latin = sentence.match(/[A-Za-z]{3,}/g)?.length ?? 0;
+  if (latin >= 3) return "";
   return sentence.length > 360 ? `${sentence.slice(0, 340).trim()}.` : sentence;
 }
 

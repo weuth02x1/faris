@@ -24,6 +24,7 @@ describe("web search", () => {
     expect(pickTitle("محمد بن سلمان", ["سلمان بن عبد العزيز آل سعود", "محمد بن سلمان آل سعود"])).toBe("محمد بن سلمان آل سعود");
     const note = "محمد بن سلمان بن عبد العزيز آل سعود؛ ولي عهد المملكة العربية السعودية، ورئيس مجلس الوزراء.";
     expect(spokenNote(note)).toContain("ولي عهد");
+    expect(spokenNote('لتنزيل "وانا" من iTunes: http://example.com Official music video')).toBe("");
     expect(usesNote("مين محمد بن سلمان", "لا أجد معلومات حول شخص اسمه محمد بن سلمان.", note)).toBe(false);
     expect(usesNote("مين محمد بن سلمان", "محمد بن سلمان ولي عهد المملكة ورئيس مجلس الوزراء.", note)).toBe(true);
     expect(searchQuery("تعرف مين هو")).toBe("");

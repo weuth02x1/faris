@@ -90,6 +90,9 @@ describe("side-project dialogue", () => {
     expect(socialReply("صباح الخير")).toBe("صباح النور.");
     expect(socialReply("الو")).toBe("هلا، تفضل.");
     expect(socialReply("كيفك")).toContain("بخير");
+    expect(socialReply("كيفك يا وحش")).toContain("يا وحش");
+    expect(socialReply("وانا شهد")).toBe("أهلاً شهد. أنا فارس.");
+    expect(socialReply("أنا شهد")).toBe("أهلاً شهد. أنا فارس.");
     expect(socialReply("شفيك تردد")).toContain("آسف");
     expect(socialReply("شفيك تردد")).not.toContain("ترد");
     expect(socialReply("وش ساعات الدوام؟")).toBeNull();

@@ -147,7 +147,10 @@ function aboutUs(folded: string) {
 export function companyAnswer(text: string) {
   const folded = fold(text);
   if (!folded || folded.length > 180) return null;
-  if (/(اسمك|من انت|مين انت)/.test(folded)) return "أنا فارس، مساعد موظفي مجموعة الفارس.";
+  if (/(اسمك|من انت|مين انت)/.test(folded)) {
+    const warm = /(بخير|الحمد|تمام)/.test(folded) ? "الله يديمها. " : "";
+    return `${warm}أنا فارس، مساعد موظفي مجموعة الفارس.`;
+  }
   const brand = brandAnswer(folded);
   if (brand) return brand;
   if (!aboutUs(folded)) return null;
