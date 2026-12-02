@@ -41,6 +41,17 @@ describe("side-project dialogue", () => {
     expect(dates.say).toContain("تمام، من");
     expect(dates.say).toContain("المهام");
     expect(dates.say).not.toContain("تاريخ الرجوع");
+    const moved = turn(
+      { ...dates.draft, start: "3 ديسمبر 2026", end: "10 ديسمبر 2026" },
+      "خليها ل12",
+      people,
+    );
+    expect(moved.draft.start).toBe("3 ديسمبر 2026");
+    expect(moved.draft.end).toBe("12 ديسمبر 2026");
+    expect(moved.draft.tasks).toBeNull();
+    expect(moved.say).toContain("إلى 12 ديسمبر 2026");
+    expect(moved.say).toContain("المهام");
+    expect(moved.say).not.toContain("الباقي");
   });
 
   it("asks one missing piece at a time", () => {

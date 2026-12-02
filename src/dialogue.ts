@@ -199,6 +199,42 @@ function readDay(value: string) {
   return new Date(Date.UTC(Number(match[3]), month, Number(match[1])));
 }
 
+function pickedDay(folded: string) {
+  const marked = folded.match(/(?:ل|يوم)\s*(\d{1,2})(?!\d)/);
+  const raw = marked?.[1] ?? folded.match(/(?<!\d)(\d{1,2})(?!\d)/)?.[1];
+  if (!raw) return null;
+  const day = Number(raw);
+  return day >= 1 && day <= 31 ? day : null;
+}
+
+export function reviseDates(text: string, startText: string | null, endText: string | null) {
+  const folded = fold(text).replace(/[\u064B-\u0652]/g, "");
+  const aboutEnd = /خلي|خلها|غيرها|غيره|رجوع|رجع/.test(folded);
+  const aboutStart = /بدايه|من يوم/.test(folded);
+  if (!aboutEnd && !aboutStart) return {};
+  const day = pickedDay(folded);
+  if (!day) return {};
+  const monthName = months.find((name) => folded.includes(fold(name)));
+  const monthIndex = monthName ? months.indexOf(monthName) : null;
+  const rest = folded
+    .replace(/خليها|خلها|خلي|غيرها|غيره|رجعيها|رجعها|الرجوع|رجوع|رجع|لين|لحد|الى|الي|يوم|تاريخ|بدايه|من/g, " ")
+    .replace(/\d+/g, " ")
+    .replace(new RegExp(months.map((name) => fold(name)).join("|"), "g"), " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (rest.length > 6) return {};
+  const anchor = readDay(endText ?? "") ?? readDay(startText ?? "");
+  if (!anchor && monthIndex === null) return {};
+  const month = monthIndex ?? anchor!.getUTCMonth();
+  const year = anchor?.getUTCFullYear() ?? new Date().getUTCFullYear();
+  if (aboutStart && !aboutEnd) return { start: formatDay(new Date(Date.UTC(year, month, day))) };
+  const startDate = readDay(startText ?? "");
+  let end = new Date(Date.UTC(year, month, day));
+  if (startDate && end < startDate) end = new Date(Date.UTC(year, month + 1, day));
+  return { end: formatDay(end) };
+}
+
 function durationDays(text: string) {
   const folded = fold(text).replace(/[\u064B-\u0652]/g, "");
   if (/اسبوعين/.test(folded)) return 14;
@@ -361,8 +397,11 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   const end = range.end ?? loose.end;
   if (start && !next.start) next.start = start;
   if (end && !next.end) next.end = end;
+  const revised = reviseDates(saying, next.start, next.end);
+  if (revised.start) next.start = revised.start;
+  if (revised.end) next.end = revised.end;
   const heard =
-    (!hadStart && loose.start) || (!hadEnd && loose.end)
+    revised.start || revised.end || (!hadStart && loose.start) || (!hadEnd && loose.end)
       ? next.start && next.end
         ? `تمام، من ${next.start} إلى ${next.end}. `
         : next.start
@@ -407,6 +446,8 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     asked !== "recipientId" &&
     asked !== "recipientEmail" &&
     !onlyIntent &&
+    !revised.start &&
+    !revised.end &&
     saying.length >= 2
   ) {
     if (asked === "start" && range.start) {
