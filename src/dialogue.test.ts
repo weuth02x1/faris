@@ -104,6 +104,13 @@ describe("side-project dialogue", () => {
     expect(asksWorld("مين محمد بن سلمان")).toBe(true);
     expect(asksWorld("ليش ما تفهمني")).toBe(false);
     expect(asksWorld("وش اسمك")).toBe(false);
+    expect(asksWorld("كم عمرك")).toBe(false);
+    expect(asksWorld("وش معنى الحياة")).toBe(false);
+    expect(asksWorld("ليش السماء زرقاء")).toBe(false);
+    expect(asksWorld("لو كنت قطة وين تروح")).toBe(false);
+    expect(socialReply("هههههه")).toContain("سؤال");
+    const joke = turn(emptyDraft(), "ابي نكتة سريعة", people);
+    expect(joke.draft.intent).toBeNull();
     const result = turn(emptyDraft(), "السلام عليكم", people);
     expect(result.draft.intent).toBeNull();
     expect(result.ready).toBe(false);
@@ -143,6 +150,7 @@ describe("side-project dialogue", () => {
   it("keeps an unfamiliar request as a draft instead of sending it", () => {
     const result = turn(emptyDraft(), "أبي طلب طابعة جديدة للقسم", people);
     expect(result.draft.intent).toBe("other");
+    expect(turn(emptyDraft(), "ابغى وصفة كبسة", people).draft.intent).toBeNull();
     expect(result.ready).toBe(false);
     expect(result.choices).toHaveLength(3);
   });

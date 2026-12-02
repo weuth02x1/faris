@@ -197,7 +197,7 @@ export function cover(text: string) {
 
 export function asksWorld(text: string) {
   const folded = ` ${fold(text)} `;
-  if (/(انت|عنك|اسمك|وظيف|شغل|تفهم|تسوي|تقدر|اسمي| انا )/.test(folded)) return false;
+  if (/(انت|عنك|اسمك|وظيف|شغل|تفهم|تسوي|تقدر|اسمي| انا |عمرك|لونك|رايك|بينك|تقول|احبك|نكت|احسب|ترجم|رتب|شعر|وصفه|وصفة|لو كنت|معني|سماء|زرق|هههه)/.test(folded)) return false;
   return /(مين|وش|ايش|وين|متى|كم |ليش|هل )/.test(folded);
 }
 
@@ -210,6 +210,7 @@ export function socialReply(text: string) {
   if (folded.length < 2 || folded.length > 60) return null;
   if (looksLikeRequest(text) || findIntent(text)) return null;
   if (/(دوام|راتب|سياسه|ملف|اجاز)/.test(folded)) return null;
+  if (/^[?؟!\s]+$/.test(text.trim()) || /^(هه+|خخ+)/.test(folded)) return "ما وصلتني سؤال. اكتبي اللي في بالك.";
   if (/(ترد+|تكرر)/.test(folded)) return "آسف، كنت أكرر كلامك. قولي وش تبين وأرد عليك.";
   if (folded.length <= 24 && /(غبي|ما تفهم|غلط)/.test(folded)) return "تمام. اكتبي السؤال وأبحث عنه.";
   if (/سلام/.test(folded)) return "وعليكم السلام ورحمة الله وبركاته.";
@@ -227,6 +228,10 @@ export function socialReply(text: string) {
   if (/^(هلا|اهلا|اهلين|مرحبا|يا هلا|هاي|hello|hi)\b/.test(folded) || /هلا والله/.test(folded)) return "هلا والله.";
   if (/^(تمام|الحمد ?لله|بخير)$/.test(folded)) return "الله يديمها.";
   return null;
+}
+
+function officeRequest(text: string) {
+  return /(طلب|طابع|جهاز|قسم|مكتب|صيان|سلف|خطاب|شهاد|اثاث|حبر|مفتاح|مستودع)/.test(fold(text));
 }
 
 function looksLikeRequest(text: string) {
@@ -523,7 +528,7 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     const called = name.length >= 2 && name.length <= 40 && !/@/.test(name) && !looksLikeRequest(name) ? name : "";
     if (called && !next.recipientName) next.recipientName = called;
   }
-  if (!next.intent && looksLikeRequest(saying) && !isSmallTalk(saying)) {
+  if (!next.intent && looksLikeRequest(saying) && officeRequest(saying) && !isSmallTalk(saying)) {
     next.intent = "other";
     next.tasks = clean(saying);
   }

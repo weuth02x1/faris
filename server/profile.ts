@@ -147,6 +147,7 @@ function aboutUs(folded: string) {
 export function companyAnswer(text: string) {
   const folded = fold(text);
   if (!folded || folded.length > 180) return null;
+  if (/(رتب|ترجم|نكت|احسب|وصفه|وصفة|شعر)/.test(folded)) return null;
   if (/(اسمك|من انت|مين انت)/.test(folded)) {
     const rest = folded
       .replace(/اسمك|من انت|مين انت|وش|ايش|يا|بخير|الحمد|لله|تمام|انت|هو|هي/g, " ")
