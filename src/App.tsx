@@ -685,7 +685,10 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
         </button>
         <div className="title">
           <Mark className="mark" />
-          فارس
+          <span>
+            <b>فارس</b>
+            <small>مجموعة الفارس</small>
+          </span>
         </div>
         <div className="spacer" />
         <a className="navlink" href="/mail">البريد</a>
