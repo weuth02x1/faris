@@ -42,7 +42,7 @@ export function singleReply(text: string) {
   const clean = text.replace(/\r/g, "").trim();
   if (!clean) return "";
   const chunks = clean.split(/\n+(?=\s*(?:[\d١٢٣٤٥٦٧٨٩]+)[.\)\-:\u061B]\s*)/);
-  let picked = chunks[0].replace(/^\s*(?:الجواب|الإجابة|الاجابه)\s*[:：]?\s*/i, "").trim();
+  let picked = chunks[0].replace(/^\s*(?:الجواب|الإجابة|الاجابه|معنى الجملة|المعنى)\s*[:：]?\s*/i, "").trim();
   picked = picked.replace(/^\s*(?:[\d١٢٣٤٥٦٧٨٩]+)[.\)\-:\u061B]\s*/, "").trim();
   const paragraph = picked.split(/\n{2,}/).map((part) => part.trim()).filter(Boolean)[0] ?? picked;
   const lines = paragraph.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -67,6 +67,11 @@ export function isEcho(reply: string, message: string) {
   if (said.includes(heard) && said.length <= heard.length + 6) return true;
   if (heard.includes(said) && heard.length <= said.length + 6) return true;
   return false;
+}
+
+export function shrugs(text: string) {
+  const folded = text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+  return /لا اجد|لا اعرف|لا توجد|ما عندي معلوم|ليس لدي|لا املك|ما لقيت|لا تتوفر|لا يوجد لدي|ما لدي معلوم|مزيد من تفصيل/.test(folded);
 }
 
 export function acceptPhrase(text: string, allowedText = "") {
@@ -127,7 +132,7 @@ async function chat(system: string, user: string, timeout: number) {
         model: model(),
         stream: false,
         think: false,
-        options: { num_predict: 160 },
+        options: { num_predict: 160, temperature: 0.2 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -163,16 +168,22 @@ export async function converse(message: string, roster: string) {
   return phrase;
 }
 
-export async function answer(question: string, notes: string) {
-  const content = await chat(
-    "أنت فارس، مساعد ذكي. جاوب الموظف بجواب طبيعي واحد، جملة أو جملتين بالعربي. إذا ملاحظات البحث تناسب السؤال استخدمها. إذا كانت فاضية أو عن موضوع ثاني أو مجرد نطق، جاوب من معرفتك. لا تعِد السؤال ولا تنسخ رموز النطق. لا تقل ما لقيت إذا تعرف الجواب. إذا السؤال من غير اسم، اسأل مين يقصده.",
-    notes ? `السؤال:\n${question}\n\nملاحظات البحث:\n${notes}` : `السؤال:\n${question}`,
-    45000,
-  );
+const answerSystem =
+  "أنت فارس. جاوب الموظف بجملة أو جملتين بالعربي. إذا الملاحظة تناسب السؤال، اكتب معناها بكلامك. إذا ما فيه ملاحظة، جاوب من معرفتك. ممنوع تقول لا أجد أو لا أعرف أو ما لقيت، وممنوع تطلب تفاصيل زيادة.";
+
+function taken(content: string | null, question: string) {
   if (content == null) return null;
   const phrase = acceptPhrase(content);
-  if (!phrase || isEcho(phrase, question)) return null;
+  if (!phrase || isEcho(phrase, question) || shrugs(phrase) || /[A-Za-z]{3,}/.test(phrase)) return null;
   return phrase;
+}
+
+export async function answer(question: string, notes: string) {
+  const asked = notes ? `السؤال:\n${question}\n\nالملاحظة:\n${notes}` : `السؤال:\n${question}`;
+  const first = taken(await chat(answerSystem, asked, 45000), question);
+  if (first) return first;
+  if (notes) return null;
+  return taken(await chat(answerSystem, question, 45000), question);
 }
 
 export async function speak(question: string, notes: string) {

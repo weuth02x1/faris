@@ -105,7 +105,7 @@ export function focusSnippet(question: string, extract: string) {
   const stems = key ? [key.slice(0, 4)] : [];
   if (key && (key.startsWith("مؤس") || key.startsWith("اسس"))) stems.push("اسس", "امام");
   const clauses = extract
-    .split(/[.\n،؛]/)
+    .split(/[.\n]/)
     .map((clause) => clause.trim())
     .filter((clause) => clause.length >= 8);
   const hit = stems.length ? clauses.find((clause) => stems.some((stem) => fold(clause).includes(stem))) : undefined;
@@ -117,12 +117,30 @@ export function focusSnippet(question: string, extract: string) {
 }
 
 export function pickTitle(question: string, titles: string[]) {
-  const { subject, ordinal } = topic(question);
+  const { wanted, subject, ordinal } = topic(question);
   if (!subject) return titles[0] ?? "";
-  const folded = titles.map((title) => ({ title, hay: fold(title) }));
+  const keys = wanted.filter((word) => !attributes.has(word) && !ordinals.has(word));
+  const folded = titles.map((title) => ({ title, hay: fold(title), score: keys.filter((word) => fold(title).includes(word)).length }));
   const withBoth = ordinal ? folded.filter((item) => item.hay.includes(subject) && item.hay.includes(ordinal)) : [];
   const pool = withBoth.length ? withBoth : folded.filter((item) => item.hay.includes(subject));
-  return pool.sort((a, b) => a.title.length - b.title.length)[0]?.title ?? "";
+  return pool.sort((a, b) => b.score - a.score || a.title.length - b.title.length)[0]?.title ?? "";
+}
+
+export function spokenNote(notes: string) {
+  const text = cleanNote(notes).split("\n").map((line) => line.trim()).find((line) => line.length > 20) ?? "";
+  if (!text) return "";
+  const sentence = text.split(/(?<=[.!?؟])\s+/).slice(0, 2).join(" ").trim();
+  if (sentence.length < 20) return "";
+  return sentence.length > 360 ? `${sentence.slice(0, 340).trim()}.` : sentence;
+}
+
+export function usesNote(question: string, reply: string, notes: string) {
+  if (!notes.trim()) return true;
+  const asked = new Set(words(question));
+  const extra = words(notes).filter((word) => !asked.has(word) && word.length >= 4);
+  if (!extra.length) return true;
+  const said = new Set(words(reply));
+  return extra.some((word) => said.has(word));
 }
 
 export function relevantHits(question: string, hits: SearchHit[]) {

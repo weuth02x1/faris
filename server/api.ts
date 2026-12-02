@@ -18,7 +18,7 @@ import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
 import { answer, companyReply, ollamaStatus } from "./ollama";
-import { cleanNote, searchQuery, webSearch } from "./search";
+import { cleanNote, searchQuery, spokenNote, usesNote, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
 
@@ -747,7 +747,8 @@ export function createApi(
           .slice(0, 3)
           .join("\n");
         const spoken = await answer(message, notes);
-        const say = spoken ?? (notes || "ما لقيت جواب واضح.");
+        const grounded = spoken && usesNote(message, spoken, notes) ? spoken : "";
+        const say = grounded || spokenNote(notes) || "ما لقيت جواب واضح.";
         return { status: 200, body: { draft, say, ready: false, choices: [], engine: spoken ? "ollama" : "search" } };
       }
       return { status: 200, body: { ...result, engine: "rules" } };
