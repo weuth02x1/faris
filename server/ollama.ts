@@ -135,7 +135,7 @@ async function chat(system: string, user: string, timeout: number, full = false,
         think: false,
         keep_alive: "30m",
         ...(json ? { format: "json" } : {}),
-        options: { num_predict: json ? 260 : full ? 480 : 160, temperature: json ? 0 : 0.4 },
+        options: { num_predict: json ? 120 : full ? 140 : 80, temperature: json ? 0 : 0.4 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -184,10 +184,7 @@ function taken(content: string | null, question: string) {
 
 export async function answer(question: string, notes: string) {
   const asked = notes ? `السؤال:\n${question}\n\nالملاحظة:\n${notes}` : `السؤال:\n${question}`;
-  const first = taken(await chat(answerSystem, asked, 45000, true), question);
-  if (first) return first;
-  if (notes) return null;
-  return taken(await chat(answerSystem, question, 45000, true), question);
+  return taken(await chat(answerSystem, asked, 25000, true), question);
 }
 
 export async function speak(question: string, notes: string) {

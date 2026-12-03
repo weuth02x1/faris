@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { absorb, asksWorld, cover, emptyDraft, personLabel, readJson, socialReply, spokenDates, turn, unsure, type Person, type Reading } from "./dialogue";
+import { absorb, asksWorld, cover, emptyDraft, needsModel, personLabel, readJson, socialReply, spokenDates, turn, unsure, type Person, type Reading } from "./dialogue";
 
 const people: Person[] = [
   { id: "peer", name: "زميل", department: "التشغيل" },
@@ -133,6 +133,13 @@ describe("side-project dialogue", () => {
     expect(parsed?.start).toBe("4 ديسمبر 2026");
     expect(parsed?.end).toBeNull();
     expect(readJson("مو جيسون")).toBeNull();
+    const dated = { ...emptyDraft(), intent: "vacation" as const, start: "4 ديسمبر 2026", end: "11 ديسمبر 2026" };
+    const moved = turn(dated, "خلي الرجوع لبعد اسبوعين", people);
+    expect(needsModel(dated, moved, "خلي الرجوع لبعد اسبوعين")).toBe(false);
+    const desk = turn(moved.draft, "تنظيم سطح المكتب", people);
+    expect(needsModel(moved.draft, desk, "تنظيم سطح المكتب")).toBe(false);
+    const odd = turn(dated, "بدي المدة تصير أسبوعين أحسن", people);
+    expect(needsModel(dated, odd, "بدي المدة تصير أسبوعين أحسن")).toBe(true);
   });
 
   it("asks one missing piece at a time", () => {

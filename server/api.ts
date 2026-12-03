@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
+import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, needsModel, socialReply, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -17,7 +17,7 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { answer, companyReply, ollamaStatus, readRequest } from "./ollama";
+import { answer, ollamaStatus, readRequest } from "./ollama";
 import { cleanNote, searchQuery, spokenNote, usesNote, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
@@ -718,7 +718,8 @@ export function createApi(
       const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
       const current: Draft = draft && typeof draft === "object" ? draft : emptyDraft();
       if (started || isWork(message) || mightBeWork(message)) {
-        const reading = await readRequest(message, current, people);
+        const quick = absorb(current, message, null, people);
+        const reading = needsModel(current, quick, message) ? await readRequest(message, current, people) : null;
         const understood = Boolean(
           reading &&
             (reading.intent ||
@@ -731,7 +732,7 @@ export function createApi(
               reading.identityFor ||
               reading.identityReason),
         );
-        const result = absorb(current, message, reading, people);
+        const result = reading ? absorb(current, message, reading, people) : quick;
         if (started || isWork(message) || understood || result.draft.intent) {
           return { status: 200, body: { ...result, engine: understood ? "ollama" : "rules" } };
         }
@@ -757,9 +758,7 @@ export function createApi(
         const files = rows.map((row) => ({ name: String(row.name), body: String(row.body) }));
         const found = answerFromFiles(message, files);
         if (found) {
-          const polished = await companyReply(message, found.body);
-          const say = polished ?? `من «${found.name}»: ${found.body}`;
-          return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
+          return { status: 200, body: { draft, say: `من «${found.name}»: ${found.body}`, ready: false, choices: [], engine: "files" } };
         }
       }
       const hello = socialReply(message);

@@ -757,5 +757,21 @@ export function absorb(draft: Draft, text: string, reading: Reading | null, peop
   return reply(draft, next, people, saying);
 }
 
+export function needsModel(before: Draft, result: Turn, text: string) {
+  const next = result.draft;
+  const saying = text.trim();
+  const folded = fold(saying);
+  const same = (value: string | null | undefined) => Boolean(value && fold(value) === folded);
+  if (next.start !== before.start || next.end !== before.end) return false;
+  if ((next.recipientId && next.recipientId !== before.recipientId) || (next.recipientEmail && next.recipientEmail !== before.recipientEmail)) return false;
+  if (next.intent && next.intent !== before.intent && !same(next.tasks) && !same(next.leftover)) return false;
+  const asked = missing(before);
+  if (!asked) return false;
+  const filled = asked === "recipientId" || asked === "recipientEmail" ? next.recipientName : next[asked];
+  if (typeof filled === "string" && filled && !same(filled)) return false;
+  if (typeof filled === "string" && same(filled) && saying.length <= 48 && !mentionsTime(saying)) return false;
+  return true;
+}
+
 export const opening =
   "اكتب طلبك بكلامك. مثال: أبي إجازة من 1 يونيو إلى 15 يونيو، وأسلم متابعة الرواتب، وباقي تقرير الأسبوع.";
