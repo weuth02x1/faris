@@ -195,9 +195,6 @@ function taken(content: string | null, question: string) {
 
 export type TurnMessage = { role: "user" | "assistant"; content: string };
 
-const voice =
-  "اسمك فارس. أنت مساعد موظفي مجموعة الفارس، والموظف شخص ثاني مو أنت. رد على آخر رسالة بلهجة خليجية طبيعية ومختصرة، وتابع المحادثة السابقة. لا تنادي الموظف باسم فارس.";
-
 export async function talk(history: TurnMessage[], message: string, note = "") {
   const base = ollamaBase();
   if (!base || process.env.VITEST) return null;
@@ -205,32 +202,39 @@ export async function talk(history: TurnMessage[], message: string, note = "") {
     .filter((item) => item.content.trim() && item.content.trim() !== "…")
     .slice(-12)
     .map((item) => ({ role: item.role, content: item.content.trim().slice(0, 800) }));
-  const system = note.trim() ? `${voice}\n\nمعلومة إن انسألت عنها:\n${note.trim().slice(0, 500)}` : voice;
   const last = prior[prior.length - 1];
   const thread = last?.role === "user" && last.content === message ? prior : [...prior, { role: "user" as const, content: message }];
-  const messages = [{ role: "system", content: system }, ...thread];
-  return (await complete(base, messages, true)) ?? (await complete(base, messages, false));
+  const messages = [
+    ...(note.trim() ? [{ role: "system", content: `معلومة صحيحة إن سُئلت عنها:\n${note.trim().slice(0, 400)}` }] : []),
+    ...thread,
+  ];
+  return complete(base, messages);
 }
 
-async function complete(base: string, messages: { role: string; content: string }[], think: boolean) {
+function plainAnswer(content: string) {
+  const withoutThought = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  return (withoutThought || content).trim();
+}
+
+async function complete(base: string, messages: { role: string; content: string }[]) {
   try {
     const response = await fetch(`${base}/api/chat`, {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(50000),
+      signal: AbortSignal.timeout(25000),
       headers: ollamaHeaders(base, true),
       body: JSON.stringify({
         model: model(),
         stream: false,
-        think,
+        think: false,
         keep_alive: "30m",
-        options: { num_predict: think ? 900 : 400, temperature: 0.7 },
+        options: { num_predict: 180, temperature: 0.6 },
         messages,
       }),
     });
     if (!response.ok) return null;
     const data = (await response.json()) as { message?: { content?: string } };
-    const content = data.message?.content?.trim() ?? "";
+    const content = plainAnswer(data.message?.content ?? "");
     if (!content || stutters(content)) return null;
     return content.slice(0, 1200);
   } catch {

@@ -228,7 +228,7 @@ export function socialReply(text: string) {
   if (/(ترد+|تكرر)/.test(folded)) return "آسف، كنت أكرر كلامك. قولي وش تبين وأرد عليك.";
   if (folded.length <= 24 && /(غبي|ما تفهم|غلط)/.test(folded)) return "تمام. اكتبي السؤال وأبحث عنه.";
   if (/سلام/.test(folded)) return "وعليكم السلام ورحمة الله وبركاته.";
-  if (/^(الو+|الوه|هلو+)(\s|$)/.test(folded)) return "هلا، تفضل.";
+  if (/^(الو+|الوه|هلو+)$/.test(folded)) return "هلا، تفضل.";
   if (/^(شفيك|وش فيك|وشبك|وش بك)/.test(folded)) return "بخير، الحمد لله. قولي وش تبين.";
   const named = folded.match(/^(?:و\s*)?(?:انا|اني|اسمي)\s+([\p{L}]{2,20})$/u);
   if (named && !["مين", "وش", "ايش", "مو", "ابي", "ابغى"].includes(named[1])) return `أهلاً ${named[1]}. أنا فارس.`;
