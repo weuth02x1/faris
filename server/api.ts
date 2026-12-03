@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, needsModel, socialReply, unsure, type Draft } from "../src/dialogue";
+import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -17,7 +17,7 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { answer, ollamaStatus, readRequest } from "./ollama";
+import { answer, ollamaStatus, readRequest, stutters } from "./ollama";
 import { cleanNote, searchQuery, spokenNote, usesNote, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
@@ -719,7 +719,7 @@ export function createApi(
       const current: Draft = draft && typeof draft === "object" ? draft : emptyDraft();
       if (started || isWork(message) || mightBeWork(message)) {
         const quick = absorb(current, message, null, people);
-        const reading = needsModel(current, quick, message) ? await readRequest(message, current, people) : null;
+        const reading = await readRequest(message, current, people);
         const understood = Boolean(
           reading &&
             (reading.intent ||
@@ -733,24 +733,24 @@ export function createApi(
               reading.identityReason),
         );
         const result = reading ? absorb(current, message, reading, people) : quick;
-        if (started || isWork(message) || understood || result.draft.intent) {
-          return { status: 200, body: { ...result, engine: understood ? "ollama" : "rules" } };
+        const modelSay = reading?.say && !stutters(reading.say) ? reading.say : "";
+        if (started || isWork(message) || understood || result.draft.intent || modelSay) {
+          return { status: 200, body: { ...result, say: modelSay || result.say, engine: modelSay ? "ollama" : "rules" } };
         }
       }
       const hello = socialReply(message);
       const full = cover(message);
-      if (!isWork(message) && !mightBeWork(message) && (full || hello)) {
-        return { status: 200, body: { draft: current, say: full ?? hello, ready: false, choices: [], engine: "rules" } };
-      }
-      const notes = asksWorld(message)
+      const company = companyAnswer(message);
+      const searchNotes = asksWorld(message)
         ? (await webSearch(searchQuery(message)))
             .map((hit) => cleanNote(hit.snippet))
             .filter((snippet) => snippet.length > 20)
             .slice(0, 3)
             .join("\n")
         : "";
+      const notes = searchNotes || (company ?? "").slice(0, 700);
       const spoken = await answer(message, notes);
-      if (spoken && (!notes || usesNote(message, spoken, notes))) {
+      if (spoken && (!searchNotes || usesNote(message, spoken, searchNotes))) {
         return { status: 200, body: { draft, say: spoken, ready: false, choices: [], engine: "ollama" } };
       }
       const about = companyAnswer(message);
@@ -770,7 +770,7 @@ export function createApi(
         return { status: 200, body: { draft, say: full, ready: false, choices: [], engine: "rules" } };
       }
       if (hello) return { status: 200, body: { draft, say: hello, ready: false, choices: [], engine: "rules" } };
-      const say = spokenNote(notes) || spoken || (asksWorld(message) ? "ما لقيت جواب واضح." : unsure(message));
+      const say = spokenNote(searchNotes) || spoken || (asksWorld(message) ? "ما لقيت جواب واضح." : unsure(message));
       return { status: 200, body: { draft, say, ready: false, choices: [], engine: spoken ? "ollama" : notes ? "search" : "rules" } };
     }
 

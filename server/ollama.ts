@@ -135,7 +135,7 @@ async function chat(system: string, user: string, timeout: number, full = false,
         think: false,
         keep_alive: "30m",
         ...(json ? { format: "json" } : {}),
-        options: { num_predict: json ? 120 : full ? 140 : 80, temperature: json ? 0 : 0.4 },
+        options: { num_predict: json ? 220 : full ? 200 : 80, temperature: json ? 0.3 : 0.6, repeat_penalty: 1.2 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -173,7 +173,7 @@ export async function converse(message: string, roster: string) {
 }
 
 const answerSystem =
-  "أنت فارس، مساعد موظفي مجموعة الفارس، وترد من فهمك للجملة كاملة مو من جدول جمل. لهجة خليجية، جملة أو جملتين. إذا طلب نكتة قولي نكتة. إذا طلب حساب اكتب الناتج. إذا الكلمة غريبة قل إنك ما فهمتها واطلب توضيح. إذا سلّم أو قال اسمه، رد على الكلام كله. أنت المساعد وما لك عمر بشري. مؤسس المجموعة ورئيس مجلس الإدارة سعيد بن علي الهاجري، والرئيس التنفيذي المهندس فارس بن سعيد الهاجري. إذا الملاحظة تناسب السؤال كله استخدمها، وإذا ما تناسب تجاهلها. ممنوع تقول لا أجد أو لا أعرف أو ما لقيت.";
+  "أنت فارس، مساعد موظفي مجموعة الفارس. ارد بكلامك أنت على الجملة كاملة، لهجة خليجية، جملة أو جملتين. لا تستخدم جملة محفوظة ولا تكرر حرفًا. إذا سلّم أو سأل عنك جاوب من عندك. إذا فيه ملاحظة وتناسب السؤال استخدمها بصياغتك. ممنوع تقول لا أجد أو لا أعرف.";
 
 export function stutters(text: string) {
   const compact = text.replace(/[\s.،,!؟?-]/g, "");
@@ -195,7 +195,9 @@ function taken(content: string | null, question: string) {
 
 export async function answer(question: string, notes: string) {
   const asked = notes ? `السؤال:\n${question}\n\nالملاحظة:\n${notes}` : `السؤال:\n${question}`;
-  return taken(await chat(answerSystem, asked, 25000, true), question);
+  const first = taken(await chat(answerSystem, asked, 25000, true), question);
+  if (first) return first;
+  return taken(await chat(answerSystem, asked, 20000, true), question);
 }
 
 export async function speak(question: string, notes: string) {
@@ -222,8 +224,9 @@ export async function readRequest(message: string, draft: Draft, people: { name:
 إذا عدّل المدة أو الرجوع، حدّث end واجعل tasks و leftover بقيمة null.
 إذا سلّم مهمة اكتب معنى المهمة فقط. إذا قال ما بقي شيء اكتب leftover: ولا شي.
 recipient هو اسم الشخص كما قيل كاملًا. email فقط إذا فيه @alfarisgrp.com وإلا null.
-إذا الكلام سلام أو سؤال أو نكتة وليس طلبًا، كل الحقول null.
-المفاتيح: intent, start, end, tasks, leftover, recipient, email, identityFor, identityReason.
+say ردك أنت للموظف بجملة أو جملتين من فهمك، مو جملة جاهزة، ومن غير تكرار حرف.
+إذا الكلام سلام أو سؤال أو نكتة وليس طلبًا، اكتب say وخلي باقي الحقول null.
+المفاتيح: say, intent, start, end, tasks, leftover, recipient, email, identityFor, identityReason.
 intent: vacation أو resignation أو transfer أو clearance أو contract_end أو identity أو other أو null.
 التاريخ هكذا: ${hint.fortnight}.`,
     `المسودة:\n${JSON.stringify(snapshot)}\n\nالزملاء:\n${roster || "لا يوجد"}\n\nالكلام:\n${message}`,

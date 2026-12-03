@@ -577,6 +577,7 @@ export type Reading = {
   email: string | null;
   identityFor: string | null;
   identityReason: string | null;
+  say: string | null;
 };
 
 const intentNames = new Set<Intent>(["vacation", "resignation", "transfer", "clearance", "contract_end", "identity", "other"]);
@@ -610,6 +611,7 @@ export function readJson(raw: string): Reading | null {
     email: textOrNull("email"),
     identityFor: textOrNull("identityFor"),
     identityReason: textOrNull("identityReason"),
+    say: textOrNull("say")?.slice(0, 400) ?? null,
   };
 }
 

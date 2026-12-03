@@ -107,6 +107,7 @@ describe("side-project dialogue", () => {
       email: null,
       identityFor: null,
       identityReason: null,
+      say: null,
     };
     const draft = { ...emptyDraft(), intent: "vacation" as const, start: "4 ديسمبر 2026", end: "11 ديسمبر 2026" };
     const longer = absorb(draft, "بدي المدة تصير أسبوعين أحسن", { ...blank, end: "18 ديسمبر 2026" }, people);
