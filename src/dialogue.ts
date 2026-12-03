@@ -246,6 +246,11 @@ export function isWork(text: string) {
   return findIntent(text) !== null || officeRequest(text);
 }
 
+export function mightBeWork(text: string) {
+  if (isWork(text) || looksLikeRequest(text)) return true;
+  return /(بدي|عايز|عاوز|ودي|نبي|ابغا|اطلع|اجاز)/.test(fold(text));
+}
+
 function looksLikeRequest(text: string) {
   const folded = ` ${fold(text)} `;
   return /( ابي | ابغى | ابغي | اريد | احتاج | طلب | اطلب )/.test(folded);
@@ -354,7 +359,8 @@ export function reviseDates(text: string, startText: string | null, endText: str
 
 function durationDays(text: string) {
   const folded = fold(text).replace(/[\u064B-\u0652]/g, "");
-  if (/اسبوعين/.test(folded)) return 14;
+  if (/اسبوعين|جمعتين/.test(folded)) return 14;
+  if (/جمعه/.test(folded)) return 7;
   if (/شهرين/.test(folded)) return 60;
   if (/يومين/.test(folded)) return 2;
   const counted = folded.match(/(\d+)\s*(اسابيع|اسبوع|ايام|يوم|اشهر|شهر)/);
@@ -385,8 +391,8 @@ function durationDays(text: string) {
 export function spokenDates(text: string, now = new Date(), startText?: string | null) {
   const folded = fold(text).replace(/[\u064B-\u0652]/g, "");
   let startShift: number | null = null;
-  if (/بعد بكره/.test(folded)) startShift = 2;
-  else if (/بكره|غدا|الغد/.test(folded)) startShift = 1;
+  if (/بعد بكره|بعد بكرا/.test(folded)) startShift = 2;
+  else if (/بكره|بكرا|باجر|غدا|الغد/.test(folded)) startShift = 1;
   else if (/(^| )اليوم( |$)/.test(folded)) startShift = 0;
   const start = startShift === null ? readDay(startText ?? "") : shiftDay(riyadhDay(now), startShift);
   const length = durationDays(folded);
@@ -479,6 +485,128 @@ function question(draft: Draft, field: Field) {
   }
 }
 
+export function calendarHint(now = new Date()) {
+  const today = riyadhDay(now);
+  const tomorrow = shiftDay(today, 1);
+  return {
+    today: formatDay(today),
+    tomorrow: formatDay(tomorrow),
+    fortnight: formatDay(shiftDay(tomorrow, 14)),
+  };
+}
+
+function mentionsTime(text: string) {
+  return /(يوم|تاريخ|رجوع|رجع|اسبوع|شهر|بكر|غد|بدا|مده|جمعه|جمعتين|سبت|اثنين|\d)/.test(fold(text).replace(/[\u064B-\u0652]/g, ""));
+}
+
+function concreteDate(value: string | null, startText: string | null) {
+  if (!value) return null;
+  const folded = fold(value).replace(/[\u064B-\u0652]/g, "").replace(/^يوم\s+/, "");
+  const iso = folded.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso) return formatDay(new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))));
+  const direct = folded.match(/^(\d{1,2})\s+(\S+?)(?:\s+(\d{4}))?$/);
+  if (direct) {
+    const day = Number(direct[1]);
+    const month = months.find((name) => fold(name) === direct[2]);
+    if (month && day >= 1 && day <= 31) {
+      const year = direct[3] ?? String((readDay(startText ?? "") ?? riyadhDay(new Date())).getUTCFullYear());
+      return `${day} ${month} ${year}`;
+    }
+  }
+  const spoken = spokenDates(value, new Date(), startText);
+  if (spoken.end && /(اسبوع|يوم|شهر|بكر|غد|جمع)/.test(folded)) return spoken.end;
+  if (spoken.start) return spoken.start;
+  return null;
+}
+
+function detail(value: string | null, text: string, start: string | null, end: string | null) {
+  if (!value) return null;
+  const cleaned = clean(value);
+  if (cleaned.length < 2 || cleaned.length > 240) return null;
+  if (reviseDates(cleaned, start, end).end || reviseDates(cleaned, start, end).start) return null;
+  if (fold(cleaned) === fold(text) && mentionsTime(text)) return null;
+  return cleaned;
+}
+
+function spokenName(text: string, guess: string) {
+  const foldedGuess = fold(guess).replace(/[^\p{L}\p{N}]/gu, "");
+  if (foldedGuess.length < 2) return guess;
+  const better = text.split(/\s+/).find((token) => {
+    const folded = fold(token).replace(/[^\p{L}\p{N}]/gu, "");
+    return folded.length > foldedGuess.length && folded.includes(foldedGuess);
+  });
+  return better ? better.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "") : guess;
+}
+
+function reply(before: Draft, next: Draft, people: Person[], saying: string): Turn {
+  const changedStart = Boolean(next.start && next.start !== before.start);
+  const changedEnd = Boolean(next.end && next.end !== before.end);
+  const heard =
+    changedStart || changedEnd
+      ? next.start && next.end
+        ? `تمام، من ${next.start} إلى ${next.end}. `
+        : next.start
+          ? `تمام، البداية ${next.start}. `
+          : ""
+      : "";
+  const field = missing(next);
+  const outside = field === "recipientEmail" && /@/.test(saying) && !grabEmail(saying);
+  return {
+    draft: next,
+    say: outside
+      ? "الإيميل لازم يكون من الفارس. حطيه وأرسل لها المهام وأسألها إذا توافق."
+      : `${heard}${field ? question(next, field) : summary(next, people)}`,
+    ready: field === null,
+    choices: field === "recipientId" ? people : [],
+  };
+}
+
+export type Reading = {
+  intent: Intent | null;
+  start: string | null;
+  end: string | null;
+  tasks: string | null;
+  leftover: string | null;
+  recipient: string | null;
+  email: string | null;
+  identityFor: string | null;
+  identityReason: string | null;
+};
+
+const intentNames = new Set<Intent>(["vacation", "resignation", "transfer", "clearance", "contract_end", "identity", "other"]);
+
+export function readJson(raw: string): Reading | null {
+  const start = raw.indexOf("{");
+  const end = raw.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(raw.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== "object") return null;
+  const row = data as Record<string, unknown>;
+  const textOrNull = (key: string) => {
+    const value = row[key];
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (!trimmed || /^(null|none|لا يوجد|لا شيء)$/i.test(trimmed)) return null;
+    return trimmed.slice(0, 240);
+  };
+  return {
+    intent: typeof row.intent === "string" && intentNames.has(row.intent as Intent) ? (row.intent as Intent) : null,
+    start: textOrNull("start"),
+    end: textOrNull("end"),
+    tasks: textOrNull("tasks"),
+    leftover: textOrNull("leftover"),
+    recipient: textOrNull("recipient"),
+    email: textOrNull("email"),
+    identityFor: textOrNull("identityFor"),
+    identityReason: textOrNull("identityReason"),
+  };
+}
+
 function summary(draft: Draft, people: Person[]) {
   const who = people.find((person) => person.id === draft.recipientId);
   if (!who && draft.recipientEmail) {
@@ -507,8 +635,6 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   if (intent && (next.intent === null || asked === "intent")) next.intent = intent;
 
   const range = grabRange(saying);
-  const hadStart = Boolean(next.start);
-  const hadEnd = Boolean(next.end);
   const loose = spokenDates(saying, new Date(), next.start);
   const start = range.start ?? loose.start;
   const end = range.end ?? loose.end;
@@ -521,14 +647,9 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     if (next.tasks && reviseDates(next.tasks, next.start, next.end).end) next.tasks = null;
     if (next.leftover && reviseDates(next.leftover, next.start, next.end).end) next.leftover = null;
   }
-  const heard =
-    revised.start || revised.end || (!hadStart && loose.start) || (!hadEnd && loose.end)
-      ? next.start && next.end
-        ? `تمام، من ${next.start} إلى ${next.end}. `
-        : next.start
-          ? `تمام، البداية ${next.start}. `
-          : ""
-      : "";
+  if (!next.intent && (next.start || next.end) && /(اطلع|بدي|عايز|عاوز|ودي|نبي|ابغ|اجاز)/.test(fold(saying))) {
+    next.intent = "vacation";
+  }
 
   const tasks = grabTasks(saying, people);
   if (tasks && !next.tasks) next.tasks = tasks;
@@ -578,16 +699,62 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     }
   }
 
-  const field = missing(next);
-  const outside = field === "recipientEmail" && /@/.test(saying) && !grabEmail(saying);
-  return {
-    draft: next,
-    say: outside
-      ? "الإيميل لازم يكون من الفارس. حطيه وأرسل لها المهام وأسألها إذا توافق."
-      : `${heard}${field ? question(next, field) : summary(next, people)}`,
-    ready: field === null,
-    choices: field === "recipientId" ? people : [],
-  };
+  return reply(draft, next, people, saying);
+}
+
+export function absorb(draft: Draft, text: string, reading: Reading | null, people: Person[] = []): Turn {
+  const ruled = turn(draft, text, people);
+  if (!reading) return ruled;
+  const next: Draft = { ...ruled.draft };
+  const saying = text.trim();
+  if (reading.intent && !next.intent) {
+    const named = findIntent(saying);
+    if (named) next.intent = named;
+    else if (reading.intent === "vacation" && /(اطلع|بدي|عايز|عاوز|ودي|نبي|ابغ|اجاز|بكر|اسبوع)/.test(fold(saying))) next.intent = "vacation";
+    else if (reading.intent === "other" && mightBeWork(saying)) next.intent = "other";
+  }
+
+  const start = concreteDate(reading.start, null);
+  const end = concreteDate(reading.end, start ?? next.start);
+  const timed = mentionsTime(saying);
+  const namedDay = pickedDay(fold(saying).replace(/[\u064B-\u0652]/g, ""));
+  const ranged = grabRange(saying);
+  if (start && timed && !ranged.start) {
+    const rulesChanged = Boolean(ruled.draft.start && ruled.draft.start !== draft.start);
+    const sameAsOld = Boolean(draft.start && start === draft.start);
+    if (!(sameAsOld && rulesChanged)) next.start = start;
+  }
+  if (end && timed && !ranged.end) {
+    const keepNamed = Boolean(namedDay && ruled.draft.end && fold(ruled.draft.end).includes(String(namedDay)));
+    const rulesChanged = Boolean(ruled.draft.end && ruled.draft.end !== draft.end);
+    const sameAsOld = Boolean(draft.end && end === draft.end);
+    if (!keepNamed && !(sameAsOld && rulesChanged)) next.end = end;
+  }
+
+  const tasks = detail(reading.tasks, saying, next.start, next.end);
+  const leftover = detail(reading.leftover, saying, next.start, next.end);
+  const dumped = (value: string | null) => Boolean(value && fold(value) === fold(clean(saying)));
+  if (tasks && (dumped(ruled.draft.tasks) || !ruled.draft.tasks)) next.tasks = tasks;
+  else if (dumped(next.tasks) && timed) next.tasks = null;
+  if (leftover && (dumped(ruled.draft.leftover) || !ruled.draft.leftover)) next.leftover = leftover;
+  else if (dumped(next.leftover) && timed) next.leftover = null;
+
+  if (reading.recipient) {
+    const guess = spokenName(saying, clean(reading.recipient));
+    const person = findPerson(guess, people) ?? findPerson(saying, people);
+    const asked = missing(draft);
+    if (person && !next.recipientId) next.recipientId = person;
+    else if (!person && guess.length >= 2 && guess.length <= 40 && (asked === "recipientId" || asked === "recipientEmail")) {
+      next.recipientName = guess;
+    }
+  }
+  const email = grabEmail(reading.email ?? "") ?? grabEmail(saying);
+  if (email && !next.recipientEmail) next.recipientEmail = email;
+  if (next.intent === "identity") {
+    if (reading.identityFor && !next.identityFor) next.identityFor = clean(reading.identityFor).slice(0, 80);
+    if (reading.identityReason && !next.identityReason) next.identityReason = clean(reading.identityReason).slice(0, 200);
+  }
+  return reply(draft, next, people, saying);
 }
 
 export const opening =

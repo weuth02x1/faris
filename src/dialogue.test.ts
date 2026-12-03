@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksWorld, cover, emptyDraft, personLabel, socialReply, spokenDates, turn, unsure, type Person } from "./dialogue";
+import { absorb, asksWorld, cover, emptyDraft, personLabel, readJson, socialReply, spokenDates, turn, unsure, type Person, type Reading } from "./dialogue";
 
 const people: Person[] = [
   { id: "peer", name: "زميل", department: "التشغيل" },
@@ -81,6 +81,58 @@ describe("side-project dialogue", () => {
     expect(polluted.draft.tasks).toBeNull();
     expect(polluted.draft.leftover).toBeNull();
     expect(polluted.say).toContain("المهام");
+    const fortnight = turn(
+      { ...emptyDraft(), intent: "vacation", start: "4 ديسمبر 2026", end: "11 ديسمبر 2026" },
+      "خل الرجعة جمعتين",
+      people,
+    );
+    expect(fortnight.draft.end).toBe("18 ديسمبر 2026");
+    expect(fortnight.draft.tasks).toBeNull();
+    const said = "عايز أطلع من بكرا اسبوعين";
+    const spoken = spokenDates(said, new Date("2026-12-03T06:00:00Z"));
+    expect(spoken).toEqual({ start: "4 ديسمبر 2026", end: "18 ديسمبر 2026" });
+    const opened = turn(emptyDraft(), said, people);
+    expect(opened.draft.intent).toBe("vacation");
+    expect(opened.draft.tasks).toBeNull();
+  });
+
+  it("follows a model reading when the dialect misses the saved phrases", () => {
+    const blank: Reading = {
+      intent: null,
+      start: null,
+      end: null,
+      tasks: null,
+      leftover: null,
+      recipient: null,
+      email: null,
+      identityFor: null,
+      identityReason: null,
+    };
+    const draft = { ...emptyDraft(), intent: "vacation" as const, start: "4 ديسمبر 2026", end: "11 ديسمبر 2026" };
+    const longer = absorb(draft, "بدي المدة تصير أسبوعين أحسن", { ...blank, end: "18 ديسمبر 2026" }, people);
+    expect(longer.draft.end).toBe("18 ديسمبر 2026");
+    expect(longer.draft.tasks).toBeNull();
+    expect(longer.say).toContain("18 ديسمبر 2026");
+    expect(longer.say).toContain("المهام");
+
+    const named = absorb(draft, "خليها ل12", { ...blank, end: "2 ديسمبر 2026", tasks: "خليها ل12" }, people);
+    expect(named.draft.end).toBe("12 ديسمبر 2026");
+    expect(named.draft.tasks).toBeNull();
+
+    const task = absorb(
+      { ...draft, end: "18 ديسمبر 2026" },
+      "الشغل اللي بسلمه هو متابعة الرواتب",
+      { ...blank, tasks: "متابعة الرواتب" },
+      people,
+    );
+    expect(task.draft.tasks).toBe("متابعة الرواتب");
+    expect(task.say).toContain("الباقي");
+
+    const parsed = readJson('كلام {"intent":"vacation","start":"4 ديسمبر 2026","end":null,"tasks":null,"leftover":null,"recipient":null}');
+    expect(parsed?.intent).toBe("vacation");
+    expect(parsed?.start).toBe("4 ديسمبر 2026");
+    expect(parsed?.end).toBeNull();
+    expect(readJson("مو جيسون")).toBeNull();
   });
 
   it("asks one missing piece at a time", () => {

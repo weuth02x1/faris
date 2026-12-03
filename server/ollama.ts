@@ -1,3 +1,4 @@
+import { calendarHint, readJson, type Draft } from "../src/dialogue";
 import { knownEmails } from "../src/handover";
 
 const model = () => process.env.OLLAMA_MODEL || "qwen3.5:4b";
@@ -119,7 +120,7 @@ export async function ollamaStatus() {
   }
 }
 
-async function chat(system: string, user: string, timeout: number, full = false) {
+async function chat(system: string, user: string, timeout: number, full = false, json = false) {
   const base = ollamaBase();
   if (!base || process.env.VITEST) return null;
   try {
@@ -132,7 +133,9 @@ async function chat(system: string, user: string, timeout: number, full = false)
         model: model(),
         stream: false,
         think: false,
-        options: { num_predict: full ? 480 : 160, temperature: 0.4 },
+        keep_alive: "30m",
+        ...(json ? { format: "json" } : {}),
+        options: { num_predict: json ? 260 : full ? 480 : 160, temperature: json ? 0 : 0.4 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -142,7 +145,7 @@ async function chat(system: string, user: string, timeout: number, full = false)
     if (!response.ok) return null;
     const data = (await response.json()) as { message?: { content?: string } };
     const content = data.message?.content ?? "";
-    return full ? content.trim() : singleReply(content);
+    return full || json ? content.trim() : singleReply(content);
   } catch {
     return null;
   }
@@ -197,6 +200,30 @@ export async function speak(question: string, notes: string) {
   const phrase = acceptPhrase(content);
   if (!phrase || isEcho(phrase, question) || phrase.includes("ما لقيت")) return null;
   return phrase;
+}
+
+export async function readRequest(message: string, draft: Draft, people: { name: string; department: string }[]) {
+  const hint = calendarHint();
+  const snapshot = { intent: draft.intent, start: draft.start, end: draft.end, tasks: draft.tasks, leftover: draft.leftover };
+  const roster = people.slice(0, 30).map((person) => `${person.name} · ${person.department}`).join("\n");
+  const content = await chat(
+    `أنت محلل طلبات موظفين في مجموعة الفارس. افهم الجملة كاملة بأي لهجة: خليجي، نجدي، حجازي، مصري، شامي، أو فصحى. أرجع JSON فقط.
+اليوم ${hint.today}. بكرة ${hint.tomorrow}. بكرة وبعدها أسبوعين تنتهي ${hint.fortnight}.
+أسبوع = 7 أيام، أسبوعين أو جمعتين = 14، شهر = 30. احسب الرجوع من تاريخ البداية في المسودة، وإذا ما فيه بداية فمن بكرة.
+أطلع أو إجازة أو بدي أطلع = vacation. الاستقالة فقط إذا قال استقالة أو أستقيل.
+إذا عدّل المدة أو الرجوع، حدّث end واجعل tasks و leftover بقيمة null.
+إذا سلّم مهمة اكتب معنى المهمة فقط. إذا قال ما بقي شيء اكتب leftover: ولا شي.
+recipient هو اسم الشخص كما قيل كاملًا. email فقط إذا فيه @alfarisgrp.com وإلا null.
+إذا الكلام سلام أو سؤال أو نكتة وليس طلبًا، كل الحقول null.
+المفاتيح: intent, start, end, tasks, leftover, recipient, email, identityFor, identityReason.
+intent: vacation أو resignation أو transfer أو clearance أو contract_end أو identity أو other أو null.
+التاريخ هكذا: ${hint.fortnight}.`,
+    `المسودة:\n${JSON.stringify(snapshot)}\n\nالزملاء:\n${roster || "لا يوجد"}\n\nالكلام:\n${message}`,
+    50000,
+    true,
+    true,
+  );
+  return content ? readJson(content) : null;
 }
 
 export async function companyReply(question: string, excerpt: string) {

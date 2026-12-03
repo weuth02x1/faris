@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { asksWorld, cover, isWork, socialReply, turn, unsure, type Draft } from "../src/dialogue";
+import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -17,7 +17,7 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { answer, companyReply, ollamaStatus } from "./ollama";
+import { answer, companyReply, ollamaStatus, readRequest } from "./ollama";
 import { cleanNote, searchQuery, spokenNote, usesNote, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
@@ -716,8 +716,25 @@ export function createApi(
           draft?.identityReason,
       );
       const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
-      if (started || isWork(message)) {
-        return { status: 200, body: { ...turn(draft, message, people), engine: "rules" } };
+      const current: Draft = draft && typeof draft === "object" ? draft : emptyDraft();
+      if (started || isWork(message) || mightBeWork(message)) {
+        const reading = await readRequest(message, current, people);
+        const understood = Boolean(
+          reading &&
+            (reading.intent ||
+              reading.start ||
+              reading.end ||
+              reading.tasks ||
+              reading.leftover ||
+              reading.recipient ||
+              reading.email ||
+              reading.identityFor ||
+              reading.identityReason),
+        );
+        const result = absorb(current, message, reading, people);
+        if (started || isWork(message) || understood || result.draft.intent) {
+          return { status: 200, body: { ...result, engine: understood ? "ollama" : "rules" } };
+        }
       }
       const notes = asksWorld(message)
         ? (await webSearch(searchQuery(message)))
