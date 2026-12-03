@@ -163,6 +163,14 @@ describe("side-project dialogue", () => {
     expect(done.draft.recipientId).toBe("desk");
   });
 
+  it("keeps a greeting out of the leave dates", () => {
+    const opened = turn(emptyDraft(), "أبي إجازة", people);
+    const greeted = turn(opened.draft, "كيفك", people);
+    expect(greeted.draft.intent).toBe("vacation");
+    expect(greeted.draft.start).toBeNull();
+    expect(greeted.draft.end).toBeNull();
+  });
+
   it("treats a company identity as its own request", () => {
     const result = turn(emptyDraft(), "أبي طلب هوية لزميل لأن البطاقة ضاعت", people);
     expect(result.draft.intent).toBe("identity");

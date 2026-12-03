@@ -3,8 +3,6 @@ import {
   emptyDraft,
   intentLabel,
   personLabel,
-  socialReply,
-  turn,
   type Draft,
   type Intent,
   type Person,
@@ -527,8 +525,7 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
           if (!response.ok) throw new Error("chat");
           result = await response.json();
         } catch {
-          const hello = socialReply(clean);
-          result = hello ? { draft, say: hello, ready: false, choices: [] } : turn(draft, clean, directory);
+          result = { draft, say: "انقطع الرد قبل ما يكتمل. أعدي الجملة.", ready: false, choices: [] };
         }
       }
       const nextDraft = result?.draft ?? draft;

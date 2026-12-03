@@ -698,6 +698,8 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
     !onlyIntent &&
     !revised.start &&
     !revised.end &&
+    !isSmallTalk(saying) &&
+    !((asked === "start" || asked === "end") && !mentionsTime(saying) && !range.start && !range.end) &&
     saying.length >= 2
   ) {
     if (asked === "start" && range.start) {

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { absorb, asksWorld, cover, emptyDraft, intentLabel, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
+import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -106,6 +106,11 @@ function historyFrom(value: unknown): TurnMessage[] {
       return [{ role, content } satisfies TurnMessage];
     })
     .slice(-12);
+}
+
+function draftMoved(before: Draft, after: Draft) {
+  const keys = ["intent", "start", "end", "tasks", "leftover", "recipientId", "recipientEmail", "recipientName", "identityFor", "identityReason"] as const;
+  return keys.some((key) => after[key] !== before[key]);
 }
 
 export function createApi(
@@ -742,12 +747,7 @@ export function createApi(
         : "";
       if (started || isWork(message) || mightBeWork(message)) {
         const quick = absorb(current, message, null, people);
-        const form = quick.draft.intent
-          ? `طلب مفتوح: ${intentLabel(quick.draft.intent)}. من ${quick.draft.start ?? "؟"} إلى ${quick.draft.end ?? "؟"}. المهام: ${quick.draft.tasks ?? "ما انكتبت"}. الباقي: ${quick.draft.leftover ?? "ما انكتب"}.`
-          : "";
-        const spoken = await talk(history, message, form);
-        if (spoken) return { status: 200, body: { ...quick, say: spoken, engine: "ollama" } };
-        if (started || isWork(message) || quick.draft.intent) {
+        if (draftMoved(current, quick.draft)) {
           return { status: 200, body: { ...quick, engine: "rules" } };
         }
       }

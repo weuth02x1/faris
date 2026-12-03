@@ -230,6 +230,14 @@ def recent_messages(conn, employee_id: str) -> list[dict]:
     return [{"role": row["role"], "content": row["content"]} for row in reversed(rows)]
 
 
+def usable_reply(reply: str, heard: str) -> bool:
+    if not reply.strip() or reply.strip() == heard.strip():
+        return False
+    if any(ch.isascii() and ch.isalpha() for ch in reply) and sum(ch.isascii() and ch.isalpha() for ch in reply) >= 4:
+        return False
+    return True
+
+
 def ollama_reply(history: list[dict], message: str, note: str) -> str | None:
     host = os.environ.get("OLLAMA_HOST", "").rstrip("/")
     if not host:
@@ -326,13 +334,11 @@ def chat(body: ChatBody, authorization: str | None = Header(default=None)):
                     local = f"تمام، طلب {KIND_LABEL[kind]}. {question(kind, field)}"
                 else:
                     local = submit_request(conn, actor, row)
-                note = f"{KIND_LABEL[kind]} {json.dumps(details, ensure_ascii=False)}"
-                spoken = ollama_reply(history, text, note)
-                say = spoken or local
+                say = local
                 audit(conn, actor["id"], "chat_request", "request", request_id, {"kind": kind, "missing": field})
             else:
                 spoken = ollama_reply(history, text, "")
-                say = spoken or "أنا فارس. قولي الطلب: إجازة، إخلاء طرف، تعريف راتب، أو متابعة طلباتك."
+                say = spoken if spoken and usable_reply(spoken, text) else "أنا فارس. قولي الطلب: إجازة، إخلاء طرف، تعريف راتب، أو متابعة طلباتك."
         save_message(conn, actor["id"], "assistant", say)
         conn.commit()
         requests = conn.execute(

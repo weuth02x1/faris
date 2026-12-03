@@ -235,7 +235,8 @@ async function complete(base: string, messages: { role: string; content: string 
     if (!response.ok) return null;
     const data = (await response.json()) as { message?: { content?: string } };
     const content = plainAnswer(data.message?.content ?? "");
-    if (!content || stutters(content)) return null;
+    const heard = [...messages].reverse().find((item) => item.role === "user")?.content ?? "";
+    if (!content || stutters(content) || isEcho(content, heard) || /[A-Za-z]{4,}/.test(content)) return null;
     return content.slice(0, 1200);
   } catch {
     return null;
