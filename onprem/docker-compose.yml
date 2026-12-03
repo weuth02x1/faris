@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: faris
+      POSTGRES_PASSWORD: faris
+      POSTGRES_DB: faris
+    volumes:
+      - faris-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U faris"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgresql://faris:faris@db:5432/faris
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      SEED_PASSWORD: ${SEED_PASSWORD:-Faris@2026}
+      CORS_ORIGINS: http://127.0.0.1:4480
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    environment:
+      API_URL: http://api:4481
+    ports:
+      - "4480:4480"
+    depends_on:
+      - api
+
+volumes:
+  faris-db:

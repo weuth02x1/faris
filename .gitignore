@@ -1,8 +1,11 @@
 node_modules
 dist
 .vite
+.next
 data
 .env
 .env.local
 .vercel
 .env*
+__pycache__
+.pytest_cache
