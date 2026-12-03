@@ -324,6 +324,12 @@ export function reviseDates(text: string, startText: string | null, endText: str
   const aboutStart = /بدايه|من يوم/.test(folded);
   if (!aboutEnd && !aboutStart) return {};
   const day = pickedDay(folded);
+  const length = durationDays(folded);
+  if (!day && length !== null && aboutEnd) {
+    const startDate = readDay(startText ?? "");
+    if (!startDate) return {};
+    return { end: formatDay(shiftDay(startDate, length)) };
+  }
   if (!day) return {};
   const monthName = months.find((name) => folded.includes(fold(name)));
   const monthIndex = monthName ? months.indexOf(monthName) : null;
@@ -511,6 +517,10 @@ export function turn(draft: Draft, text: string, people: Person[] = []): Turn {
   const revised = reviseDates(saying, next.start, next.end);
   if (revised.start) next.start = revised.start;
   if (revised.end) next.end = revised.end;
+  if (revised.start || revised.end) {
+    if (next.tasks && reviseDates(next.tasks, next.start, next.end).end) next.tasks = null;
+    if (next.leftover && reviseDates(next.leftover, next.start, next.end).end) next.leftover = null;
+  }
   const heard =
     revised.start || revised.end || (!hadStart && loose.start) || (!hadEnd && loose.end)
       ? next.start && next.end

@@ -52,6 +52,35 @@ describe("side-project dialogue", () => {
     expect(moved.say).toContain("إلى 12 ديسمبر 2026");
     expect(moved.say).toContain("المهام");
     expect(moved.say).not.toContain("الباقي");
+    const longer = turn(
+      { ...dates.draft, start: "4 ديسمبر 2026", end: "11 ديسمبر 2026" },
+      "اقولك خلي الرجوع بعد اسبوعين احسن",
+      people,
+    );
+    expect(longer.draft.start).toBe("4 ديسمبر 2026");
+    expect(longer.draft.end).toBe("18 ديسمبر 2026");
+    expect(longer.draft.tasks).toBeNull();
+    expect(longer.draft.leftover).toBeNull();
+    expect(longer.say).toContain("إلى 18 ديسمبر 2026");
+    expect(longer.say).toContain("المهام");
+    const again = turn(longer.draft, "اقولك خلي الرجوع بعد اسبوعين احسن", people);
+    expect(again.draft.tasks).toBeNull();
+    expect(again.draft.leftover).toBeNull();
+    expect(again.draft.end).toBe("18 ديسمبر 2026");
+    const polluted = turn(
+      {
+        ...longer.draft,
+        end: "11 ديسمبر 2026",
+        tasks: "اقولك خلي الرجوع بعد اسبوعين احسن",
+        leftover: "اقولك خلي الرجوع بعد اسبوعين احسن",
+      },
+      "اقولك خلي الرجوع بعد اسبوعين احسن",
+      people,
+    );
+    expect(polluted.draft.end).toBe("18 ديسمبر 2026");
+    expect(polluted.draft.tasks).toBeNull();
+    expect(polluted.draft.leftover).toBeNull();
+    expect(polluted.say).toContain("المهام");
   });
 
   it("asks one missing piece at a time", () => {
