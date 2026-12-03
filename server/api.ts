@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { absorb, asksWorld, cover, emptyDraft, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
+import { absorb, asksWorld, cover, emptyDraft, intentLabel, isWork, mightBeWork, socialReply, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -17,8 +17,8 @@ import { answerFromFiles, policyQuestion } from "./knowledge";
 import { companyAnswer, companyFiles } from "./profile";
 import { handoverOtpEnabled, sendHandoverCode, verifyHandoverCode } from "./handover-otp";
 import { deliverMail, sendVerification } from "./mailer";
-import { answer, ollamaStatus, readRequest, stutters } from "./ollama";
-import { cleanNote, searchQuery, spokenNote, usesNote, webSearch } from "./search";
+import { ollamaStatus, talk, type TurnMessage } from "./ollama";
+import { cleanNote, searchQuery, spokenNote, webSearch } from "./search";
 import { hashPassword, verifyPassword } from "./passwords";
 import { companyShared, farisDocument, leaveFromShared, type SharedLink, type SharedPerson } from "./shared";
 
@@ -92,6 +92,20 @@ function mailFrom(row: Row): Mail & { delivery: string } {
 
 function clip(value: unknown, max: number) {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function historyFrom(value: unknown): TurnMessage[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const row = item as { role?: unknown; content?: unknown };
+      const role = row.role === "assistant" ? "assistant" : row.role === "user" ? "user" : null;
+      const content = typeof row.content === "string" ? row.content.trim().slice(0, 800) : "";
+      if (!role || !content || content === "…") return [];
+      return [{ role, content } satisfies TurnMessage];
+    })
+    .slice(-12);
 }
 
 export function createApi(
@@ -717,29 +731,7 @@ export function createApi(
       );
       const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
       const current: Draft = draft && typeof draft === "object" ? draft : emptyDraft();
-      if (started || isWork(message) || mightBeWork(message)) {
-        const quick = absorb(current, message, null, people);
-        const reading = await readRequest(message, current, people);
-        const understood = Boolean(
-          reading &&
-            (reading.intent ||
-              reading.start ||
-              reading.end ||
-              reading.tasks ||
-              reading.leftover ||
-              reading.recipient ||
-              reading.email ||
-              reading.identityFor ||
-              reading.identityReason),
-        );
-        const result = reading ? absorb(current, message, reading, people) : quick;
-        const modelSay = reading?.say && !stutters(reading.say) ? reading.say : "";
-        if (started || isWork(message) || understood || result.draft.intent || modelSay) {
-          return { status: 200, body: { ...result, say: modelSay || result.say, engine: modelSay ? "ollama" : "rules" } };
-        }
-      }
-      const hello = socialReply(message);
-      const full = cover(message);
+      const history = historyFrom(payload.history);
       const company = companyAnswer(message);
       const searchNotes = asksWorld(message)
         ? (await webSearch(searchQuery(message)))
@@ -748,9 +740,22 @@ export function createApi(
             .slice(0, 3)
             .join("\n")
         : "";
+      if (started || isWork(message) || mightBeWork(message)) {
+        const quick = absorb(current, message, null, people);
+        const form = quick.draft.intent
+          ? `طلب مفتوح: ${intentLabel(quick.draft.intent)}. من ${quick.draft.start ?? "؟"} إلى ${quick.draft.end ?? "؟"}. المهام: ${quick.draft.tasks ?? "ما انكتبت"}. الباقي: ${quick.draft.leftover ?? "ما انكتب"}.`
+          : "";
+        const spoken = await talk(history, message, form);
+        if (spoken) return { status: 200, body: { ...quick, say: spoken, engine: "ollama" } };
+        if (started || isWork(message) || quick.draft.intent) {
+          return { status: 200, body: { ...quick, engine: "rules" } };
+        }
+      }
+      const hello = socialReply(message);
+      const full = cover(message);
       const notes = searchNotes || (company ?? "").slice(0, 700);
-      const spoken = await answer(message, notes);
-      if (spoken && (!searchNotes || usesNote(message, spoken, searchNotes))) {
+      const spoken = await talk(history, message, notes);
+      if (spoken) {
         return { status: 200, body: { draft, say: spoken, ready: false, choices: [], engine: "ollama" } };
       }
       const about = companyAnswer(message);

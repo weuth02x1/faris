@@ -511,7 +511,14 @@ function ChatApp({ me, onLogout }: { me: Me; onLogout: () => void }) {
           const response = await fetch("/api/chat", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ draft, text: clean }),
+            body: JSON.stringify({
+              draft,
+              text: clean,
+              history: bubbles
+                .filter((bubble) => bubble.text && bubble.text !== "…")
+                .slice(-12)
+                .map((bubble) => ({ role: bubble.from === "user" ? "user" : "assistant", content: bubble.text })),
+            }),
           });
           if (response.status === 401 || response.status === 403) {
             onLogout();
