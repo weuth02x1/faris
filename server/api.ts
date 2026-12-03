@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { asksWorld, cover, missing, socialReply, turn, unsure, type Draft } from "../src/dialogue";
+import { asksWorld, cover, isWork, socialReply, turn, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -715,26 +715,27 @@ export function createApi(
           draft?.identityFor ||
           draft?.identityReason,
       );
+      const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
+      if (started || isWork(message)) {
+        return { status: 200, body: { ...turn(draft, message, people), engine: "rules" } };
+      }
+      const notes = asksWorld(message)
+        ? (await webSearch(searchQuery(message)))
+            .map((hit) => cleanNote(hit.snippet))
+            .filter((snippet) => snippet.length > 20)
+            .slice(0, 3)
+            .join("\n")
+        : "";
+      const spoken = await answer(message, notes);
+      if (spoken && (!notes || usesNote(message, spoken, notes))) {
+        return { status: 200, body: { draft, say: spoken, ready: false, choices: [], engine: "ollama" } };
+      }
       const about = companyAnswer(message);
       if (about) {
         await ensureCompanyFiles();
-        return { status: 200, body: { draft, say: about, ready: draft ? missing(draft) === null : false, choices: [], engine: "files" } };
+        return { status: 200, body: { draft, say: about, ready: false, choices: [], engine: "files" } };
       }
-      const hello = socialReply(message);
-      const full = cover(message);
-      if (full && (!hello || full.length > hello.length + 10)) {
-        return {
-          status: 200,
-          body: { draft, say: full, ready: draft ? missing(draft) === null : false, choices: [], engine: "rules" },
-        };
-      }
-      if (hello) {
-        return {
-          status: 200,
-          body: { draft, say: hello, ready: draft ? missing(draft) === null : false, choices: [], engine: "rules" },
-        };
-      }
-      if (!started && policyQuestion(message)) {
+      if (policyQuestion(message)) {
         const rows = await database.query<Row>("select name, body from company_files order by created_at limit 40");
         const files = rows.map((row) => ({ name: String(row.name), body: String(row.body) }));
         const found = answerFromFiles(message, files);
@@ -744,34 +745,14 @@ export function createApi(
           return { status: 200, body: { draft, say, ready: false, choices: [], engine: polished ? "ollama" : "files" } };
         }
       }
-      const people = active.map((person) => ({ id: person.id, name: person.name, department: person.department }));
-      const result = turn(draft, message, people);
-      if (!started && !result.draft.intent) {
-        if (!asksWorld(message)) {
-          const spoken = await answer(message, "");
-          return {
-            status: 200,
-            body: {
-              draft,
-              say: spoken || unsure(message),
-              ready: false,
-              choices: [],
-              engine: spoken ? "ollama" : "rules",
-            },
-          };
-        }
-        const hits = await webSearch(searchQuery(message));
-        const notes = hits
-          .map((hit) => cleanNote(hit.snippet))
-          .filter((snippet) => snippet.length > 20)
-          .slice(0, 3)
-          .join("\n");
-        const spoken = await answer(message, notes);
-        const grounded = spoken && usesNote(message, spoken, notes) ? spoken : "";
-        const say = grounded || spokenNote(notes) || "ما لقيت جواب واضح.";
-        return { status: 200, body: { draft, say, ready: false, choices: [], engine: spoken ? "ollama" : "search" } };
+      const hello = socialReply(message);
+      const full = cover(message);
+      if (full && (!hello || full.length > hello.length + 10)) {
+        return { status: 200, body: { draft, say: full, ready: false, choices: [], engine: "rules" } };
       }
-      return { status: 200, body: { ...result, engine: "rules" } };
+      if (hello) return { status: 200, body: { draft, say: hello, ready: false, choices: [], engine: "rules" } };
+      const say = spokenNote(notes) || spoken || (asksWorld(message) ? "ما لقيت جواب واضح." : unsure(message));
+      return { status: 200, body: { draft, say, ready: false, choices: [], engine: spoken ? "ollama" : notes ? "search" : "rules" } };
     }
 
     if (method === "POST" && parsed.pathname === "/api/requests") {

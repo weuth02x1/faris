@@ -242,6 +242,10 @@ function officeRequest(text: string) {
   return /(طلب|طابع|جهاز|قسم|مكتب|صيان|سلف|خطاب|شهاد|اثاث|حبر|مفتاح|مستودع)/.test(fold(text));
 }
 
+export function isWork(text: string) {
+  return findIntent(text) !== null || officeRequest(text);
+}
+
 function looksLikeRequest(text: string) {
   const folded = ` ${fold(text)} `;
   return /( ابي | ابغى | ابغي | اريد | احتاج | طلب | اطلب )/.test(folded);
