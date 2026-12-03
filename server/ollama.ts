@@ -175,10 +175,21 @@ export async function converse(message: string, roster: string) {
 const answerSystem =
   "أنت فارس، مساعد موظفي مجموعة الفارس، وترد من فهمك للجملة كاملة مو من جدول جمل. لهجة خليجية، جملة أو جملتين. إذا طلب نكتة قولي نكتة. إذا طلب حساب اكتب الناتج. إذا الكلمة غريبة قل إنك ما فهمتها واطلب توضيح. إذا سلّم أو قال اسمه، رد على الكلام كله. أنت المساعد وما لك عمر بشري. مؤسس المجموعة ورئيس مجلس الإدارة سعيد بن علي الهاجري، والرئيس التنفيذي المهندس فارس بن سعيد الهاجري. إذا الملاحظة تناسب السؤال كله استخدمها، وإذا ما تناسب تجاهلها. ممنوع تقول لا أجد أو لا أعرف أو ما لقيت.";
 
+export function stutters(text: string) {
+  const compact = text.replace(/[\s.،,!؟?-]/g, "");
+  if (/(.)\1{3,}/u.test(compact)) return true;
+  const words = text.split(/[\s،,]+/).map((word) => word.trim()).filter(Boolean);
+  if (words.length < 4) return false;
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const top = Math.max(...counts.values());
+  return top >= 3 && top >= words.length * 0.4;
+}
+
 function taken(content: string | null, question: string) {
   if (content == null) return null;
   const phrase = acceptPhrase(content, "", 1500);
-  if (!phrase || isEcho(phrase, question) || shrugs(phrase)) return null;
+  if (!phrase || isEcho(phrase, question) || shrugs(phrase) || stutters(phrase)) return null;
   return phrase;
 }
 

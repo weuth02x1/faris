@@ -149,6 +149,10 @@ const chatFillers = new Set([
   "لله",
   "تمام",
   "اليوم",
+  "حلو",
+  "زين",
+  "كويس",
+  "ممتاز",
 ]);
 
 function leftover(folded: string) {
@@ -178,8 +182,9 @@ export function cover(text: string) {
   }
   if (/(كيف الحال|كيف حالك|كيفك|شلونك|شخبارك)/.test(folded)) {
     const nick = original.match(/يا\s+([\p{L}]{2,12})/u);
-    bits.push(nick ? `بخير يا ${nick[1]}، الحمد لله` : "بخير، الحمد لله");
-    folded = folded.replace(/كيف الحال|كيف حالك|كيفك|شلونك|شخبارك/g, " ");
+    const warm = /(حلو|زين|كويس|ممتاز)/.test(fold(original));
+    bits.push(nick ? `بخير يا ${nick[1]}، الحمد لله` : warm ? "حلو، بخير الحمد لله" : "بخير، الحمد لله");
+    folded = folded.replace(/كيف الحال|كيف حالك|كيفك|شلونك|شخبارك|حلو|زين|كويس|ممتاز/g, " ");
     if (nick) folded = folded.replace(fold(`يا ${nick[1]}`), " ");
   }
   if (/(^|\s)بخير(\s|$)/.test(folded) && !bits.some((bit) => bit.includes("بخير") || bit.includes("يديمها"))) {
@@ -192,6 +197,7 @@ export function cover(text: string) {
   }
   if (leftover(folded).length > 0 || bits.length === 0) return null;
   if (bits.length === 1 && bits[0].startsWith("أهلاً")) return `${bits[0]}. أنا فارس.`;
+  if (bits.length === 1 && bits[0].includes("بخير") && !bits[0].includes("كيفك")) return `${bits[0]}. كيفك؟`;
   return `${bits.join(". ")}.`;
 }
 

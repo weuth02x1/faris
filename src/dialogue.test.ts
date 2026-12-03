@@ -184,6 +184,7 @@ describe("side-project dialogue", () => {
     expect(socialReply("شفيك تردد")).toContain("آسف");
     expect(socialReply("شفيك تردد")).not.toContain("ترد");
     expect(socialReply("وش ساعات الدوام؟")).toBeNull();
+    expect(cover("حلو كيفك")).toBe("حلو، بخير الحمد لله. كيفك؟");
     expect(cover("كيفك يا وحش وش اسمك")).toContain("وحش");
     expect(cover("كيفك يا وحش وش اسمك")).toContain("فارس");
     expect(cover("بخير وش اسمك")).toContain("الله يديمها");

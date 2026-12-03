@@ -737,6 +737,11 @@ export function createApi(
           return { status: 200, body: { ...result, engine: understood ? "ollama" : "rules" } };
         }
       }
+      const hello = socialReply(message);
+      const full = cover(message);
+      if (!isWork(message) && !mightBeWork(message) && (full || hello)) {
+        return { status: 200, body: { draft: current, say: full ?? hello, ready: false, choices: [], engine: "rules" } };
+      }
       const notes = asksWorld(message)
         ? (await webSearch(searchQuery(message)))
             .map((hit) => cleanNote(hit.snippet))
@@ -761,8 +766,6 @@ export function createApi(
           return { status: 200, body: { draft, say: `من «${found.name}»: ${found.body}`, ready: false, choices: [], engine: "files" } };
         }
       }
-      const hello = socialReply(message);
-      const full = cover(message);
       if (full && (!hello || full.length > hello.length + 10)) {
         return { status: 200, body: { draft, say: full, ready: false, choices: [], engine: "rules" } };
       }
