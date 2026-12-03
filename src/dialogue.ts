@@ -195,6 +195,12 @@ export function cover(text: string) {
   return `${bits.join(". ")}.`;
 }
 
+export function unsure(text: string) {
+  const words = fold(text).split(" ").filter(Boolean);
+  if (words.length === 1 && words[0].length <= 12) return `ما مرت علي كلمة «${text.trim()}». اكتبيها بمعنى أوضح.`;
+  return "ما قدرت أرد على هالجملة الحين. أعديها بصيغة ثانية.";
+}
+
 export function asksWorld(text: string) {
   const folded = ` ${fold(text)} `;
   if (/(انت|عنك|اسمك|وظيف|شغل|تفهم|تسوي|تقدر|اسمي| انا |عمرك|لونك|رايك|بينك|تقول|احبك|نكت|احسب|ترجم|رتب|شعر|وصفه|وصفة|لو كنت|معني|سماء|زرق|هههه)/.test(folded)) return false;
@@ -211,6 +217,8 @@ export function socialReply(text: string) {
   if (looksLikeRequest(text) || findIntent(text)) return null;
   if (/(دوام|راتب|سياسه|ملف|اجاز)/.test(folded)) return null;
   if (/^[?؟!\s]+$/.test(text.trim()) || /^(هه+|خخ+)/.test(folded)) return "ما وصلتني سؤال. اكتبي اللي في بالك.";
+  if (/(لحول|لا حول|لاحول)/.test(folded)) return "لا حول ولا قوة إلا بالله. قولي وش صار.";
+  if (/نكت/.test(folded)) return "واحد تأخر على الدوام، قالوا له ليش؟ قال: الطريق كان زحمة أسئلة، وقفت أرد عليها.";
   if (/(ترد+|تكرر)/.test(folded)) return "آسف، كنت أكرر كلامك. قولي وش تبين وأرد عليك.";
   if (folded.length <= 24 && /(غبي|ما تفهم|غلط)/.test(folded)) return "تمام. اكتبي السؤال وأبحث عنه.";
   if (/سلام/.test(folded)) return "وعليكم السلام ورحمة الله وبركاته.";

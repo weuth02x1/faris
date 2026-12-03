@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksWorld, cover, emptyDraft, personLabel, socialReply, spokenDates, turn, type Person } from "./dialogue";
+import { asksWorld, cover, emptyDraft, personLabel, socialReply, spokenDates, turn, unsure, type Person } from "./dialogue";
 
 const people: Person[] = [
   { id: "peer", name: "زميل", department: "التشغيل" },
@@ -109,6 +109,9 @@ describe("side-project dialogue", () => {
     expect(asksWorld("ليش السماء زرقاء")).toBe(false);
     expect(asksWorld("لو كنت قطة وين تروح")).toBe(false);
     expect(socialReply("هههههه")).toContain("سؤال");
+    expect(socialReply("قول نكته")).toContain("الدوام");
+    expect(socialReply("لحول الله")).toContain("لا حول");
+    expect(unsure("زوط")).toContain("زوط");
     const joke = turn(emptyDraft(), "ابي نكتة سريعة", people);
     expect(joke.draft.intent).toBeNull();
     const result = turn(emptyDraft(), "السلام عليكم", people);

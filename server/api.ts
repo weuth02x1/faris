@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { asksWorld, cover, missing, socialReply, turn, type Draft } from "../src/dialogue";
+import { asksWorld, cover, missing, socialReply, turn, unsure, type Draft } from "../src/dialogue";
 import type { Employee, Role } from "../src/directory";
 import {
   assigneeLetter,
@@ -753,7 +753,7 @@ export function createApi(
             status: 200,
             body: {
               draft,
-              say: spoken || "اقرئيها لي مرة ثانية، وأرد على كل جزء فيها.",
+              say: spoken || unsure(message),
               ready: false,
               choices: [],
               engine: spoken ? "ollama" : "rules",
