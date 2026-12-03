@@ -74,9 +74,9 @@ export function shrugs(text: string) {
   return /لا اجد|لا اعرف|لا توجد|ما عندي معلوم|ليس لدي|لا املك|ما لقيت|لا تتوفر|لا يوجد لدي|ما لدي معلوم|مزيد من تفصيل/.test(folded);
 }
 
-export function acceptPhrase(text: string, allowedText = "") {
+export function acceptPhrase(text: string, allowedText = "", limit = 500) {
   const clean = text.trim();
-  if (!clean || clean.length > 500) return null;
+  if (!clean || clean.length > limit) return null;
   const found = clean.match(/[\w.+-]+@[\w.-]+/g) ?? [];
   const allowed = allowedEmails(allowedText);
   if (found.some((email) => !allowed.has(email.toLowerCase()))) return null;
@@ -119,7 +119,7 @@ export async function ollamaStatus() {
   }
 }
 
-async function chat(system: string, user: string, timeout: number) {
+async function chat(system: string, user: string, timeout: number, full = false) {
   const base = ollamaBase();
   if (!base || process.env.VITEST) return null;
   try {
@@ -132,7 +132,7 @@ async function chat(system: string, user: string, timeout: number) {
         model: model(),
         stream: false,
         think: false,
-        options: { num_predict: 160, temperature: 0.2 },
+        options: { num_predict: full ? 480 : 160, temperature: 0.4 },
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -141,7 +141,8 @@ async function chat(system: string, user: string, timeout: number) {
     });
     if (!response.ok) return null;
     const data = (await response.json()) as { message?: { content?: string } };
-    return singleReply(data.message?.content ?? "");
+    const content = data.message?.content ?? "";
+    return full ? content.trim() : singleReply(content);
   } catch {
     return null;
   }
@@ -173,17 +174,17 @@ const answerSystem =
 
 function taken(content: string | null, question: string) {
   if (content == null) return null;
-  const phrase = acceptPhrase(content);
-  if (!phrase || isEcho(phrase, question) || shrugs(phrase) || /[A-Za-z]{3,}/.test(phrase)) return null;
+  const phrase = acceptPhrase(content, "", 1500);
+  if (!phrase || isEcho(phrase, question) || shrugs(phrase)) return null;
   return phrase;
 }
 
 export async function answer(question: string, notes: string) {
   const asked = notes ? `السؤال:\n${question}\n\nالملاحظة:\n${notes}` : `السؤال:\n${question}`;
-  const first = taken(await chat(answerSystem, asked, 45000), question);
+  const first = taken(await chat(answerSystem, asked, 45000, true), question);
   if (first) return first;
   if (notes) return null;
-  return taken(await chat(answerSystem, question, 45000), question);
+  return taken(await chat(answerSystem, question, 45000, true), question);
 }
 
 export async function speak(question: string, notes: string) {
